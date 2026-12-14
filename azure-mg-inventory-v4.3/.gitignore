@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+snapshots/
+inventory/
+reports/
+hierarchy.json
+*.tfstate*
+*.tfvars
+*.pem
+*.key
+config/local*
+
+# Local planning artifacts
+migration-decisions*.json
+migration-plan*.json
+policy-conflicts*.json
+execution-plan*.json
+operation-approval*.json
+expected-state*.json
+
+# Automatic plan artifacts
+saved-plan*.json
