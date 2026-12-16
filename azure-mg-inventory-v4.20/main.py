@@ -199,6 +199,7 @@ def main():
     parser = argparse.ArgumentParser(description='Azure subscription migration V4.20: deterministic plan and apply rehearsal')
     parser.add_argument('command', choices=['inventory','plan'])
     parser.add_argument('--management-group', '--source-management-group', dest='management_group')
+    parser.add_argument('--full-topology', action='store_true',help='Collect the visible tenant hierarchy even when a saved request limits discovery')
     parser.add_argument('--topology-root', help='Accessible MG used for lightweight topology')
     parser.add_argument('--subscription', type=uuid.UUID)
     parser.add_argument('--target-management-group')
@@ -236,6 +237,13 @@ def main():
     from src.compiler import read
     try:
         profile=normalize_profile(request['profile'] if request else read(args.profile) if args.profile else None)
+        if args.full_topology:
+            if args.command!='plan' or (args.topology_root and not request):
+                parser.error('--full-topology requires plan and cannot be combined with --topology-root')
+            args.topology_root=None
+            profile['discover_branch_children']=True
+            if request:
+                request.update(topology_root=None,profile=profile)
         if args.command=='plan' and request is None:request=normalize_request(dict(tenant=str(args.expected_tenant),subscription=str(args.subscription),source_management_group=args.management_group,target_management_group=args.target_management_group,topology_root=args.topology_root,workers=args.workers,profile=profile))
         if profile['allowed_target_management_groups'] and args.target_management_group.lower() not in profile['allowed_target_management_groups']: raise ValueError('Target excluded by planning profile')
     except Exception as exc: parser.error(str(exc))

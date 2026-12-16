@@ -4,6 +4,12 @@ A generic, preservation-first, Terraform-inspired planning tool for moving **one
 
 **Read-only release.** `plan` collects and compiles; `resolve` changes the saved plan through validated, typed inputs; `apply --dry-run` verifies and displays the saved operation previews. It never writes to Azure. Actual execution, live permission checking, resource-existence checking, execution journaling, runtime principal binding and rollback execution are future work. A clean static plan is not a guarantee of effective policy or permissions equivalence.
 
+## Reading the topology and operation order
+
+Run `python3 main.py plan --request /path/to/migration-request.json --full-topology --non-interactive` to replace a saved subtree limit with tenant discovery for this new snapshot. The collector reads all accessible descendant pages and links children by parent ID. If the tenant read fails, it tries the recursive CLI tree and then readable ancestors. Visibility depends on permissions. Expand all shows the collected nodes. Detailed governance checks remain focused on the migration.
+
+Section 3 follows the saved operation order. Adjacent actions with a shared purpose may appear together. The arrows show sequence and the numbered links show actual prerequisites. Existing definitions and principals can be used without waiting for unrelated rules or identities.
+
 ## V4.20 — Use the effective built-in version reported by Azure
 
 An assignment or initiative member can still request `3.*.*-preview` when Azure reports `effectiveDefinitionVersion` as `3.1.1`. The resolver checks the actual built-in definition ID, the numeric range and the matching rule. It uses the current body when the version matches, or requests the exact historical version. It keeps any explicit Preview metadata and preserves the original selector. The resolver applies across initiatives and standalone assignments without matching names or specific version numbers. A numeric response alone does not establish that a definition has left Preview.

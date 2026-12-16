@@ -47,8 +47,43 @@ class AzureClient:
         return self.run(['account', 'show'])
 
     def tenant_hierarchy(self, tenant):
-        """Read visible hierarchy context without querying sibling governance."""
-        return self.hierarchy(tenant)
+        """Assemble all pages before linking children. Parents may arrive last."""
+        root='/providers/Microsoft.Management/managementGroups/'+tenant
+        url='https://management.azure.com'+root+'/descendants?api-version=2020-05-01'
+        try:
+            rows=self._pages(url)
+        except AzureError:
+            return self.hierarchy(tenant)
+        tree={'id':root,'tenantId':tenant,'name':tenant,'children':[]}
+        index={root.lower():tree}
+        links=[]
+        for item in rows:
+            rid=item['id'].rstrip('/')
+            key=rid.lower()
+            props=item.get('properties') or {}
+            parent=((props.get('parent') or {}).get('id') or '').rstrip('/').lower()
+            if key in index or not key or key==parent:
+                raise ValueError('Duplicate or self-referencing descendant')
+            node={'id':rid,'name':item.get('name') or rid.rsplit('/',1)[-1],
+                  'displayName':props.get('displayName'),'children':[],
+                  'tenantId':props.get('tenantId') or item.get('tenantId')}
+            index[key]=node
+            links.append((parent,node))
+        # A filtered response can omit parents. Try a recursive tree instead
+        # of inventing edges or silently treating detached nodes as roots.
+        if not rows or any(parent not in index for parent,_ in links):
+            return self.hierarchy(tenant)
+        for parent,node in links:
+            index[parent]['children'].append(node)
+        pending=[tree]
+        seen=0
+        while pending:
+            node=pending.pop()
+            seen+=1
+            pending.extend(node['children'])
+        if seen!=len(index):
+            raise ValueError('Disconnected cycle in tenant hierarchy')
+        return tree
 
     def hierarchy(self, mg):
         return self.run(['account', 'management-group', 'show', '--name', mg, '--expand', '--recurse', '--no-register'])

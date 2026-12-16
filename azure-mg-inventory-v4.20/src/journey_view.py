@@ -50,22 +50,23 @@ PURPOSE={
 def dependency_steps(prep):
     if not prep:
         return '<p>No preparation changes in this plan. Check any unresolved items before moving.</p>'
-    levels={}
-    groups={}
+    # Keep the saved order. Only collapse consecutive operations with the
+    # same purpose, never move an action ahead of its prerequisites.
     users={o['id']:[] for o in prep}
     if len(users)!=len(prep):
         return '<p class="journey-warning">Duplicate steps prevent reliable ordering. Review the plan before proceeding.</p>'
-    # The validated plan is topologically sorted. Never imply a safe sequence
-    # for a blocked graph with a missing, cyclic or out-of-order reference.
+    seen=set()
+    batches=[]
     for o in prep:
         deps=o['depends_on']
-        if any(d not in levels for d in deps):
+        if not set(deps)<=seen:
             return '<p class="journey-warning">The preparation order could not be verified. Review the exact dependencies below.</p>'
-        level=1+max((levels[d] for d in deps),default=0)
-        levels[o['id']]=level
-        groups.setdefault(level,{}).setdefault(o['kind'],[]).append(o)
-        for d in deps:
-            users[d].append(o['id'])
+        for d in deps:users[d].append(o['id'])
+        key=(o['kind'],bool(deps),bool(o.get('principal_binding')))
+        if not batches or batches[-1][0]!=key or any(d in batches[-1][1] for d in deps):
+            batches.append((key,{}))
+        batches[-1][1][o['id']]=o
+        seen.add(o['id'])
     refs={o['id']:str(i)+' · '+o['action']+' — '+o['object'] for i,o in enumerate(prep,1)}
     def links(label,ids):
         if not ids:return ''
@@ -77,28 +78,42 @@ def dependency_steps(prep):
         return ('<div class="dep-object"><strong>'+e(refs[o['id']])+'</strong><p>'+e(o['scope'])+'</p>'+
                 ('<p>'+e(note)+'</p>' if note else '')+
                 links('Requires',o['depends_on'])+links('Needed next by',users[o['id']])+'</div>')
-    objects={o['id']:o['object'] for o in prep}
+    positions={o['id']:i for i,o in enumerate(prep,1)}
+    byid={o['id']:o for o in prep}
     parts=[]
-    for level in sorted(groups):
-        items=[]
-        for kind,batch in groups[level].items():
-            names=', '.join(o['object'] for o in batch[:2])
-            if len(batch)>2:names+=' and '+str(len(batch)-2)+' more'
-            detail=fold('Trace prerequisites and scope', ''.join(map(explain,batch)))
-            required=list(dict.fromkeys(d for o in batch for d in o['depends_on']))
-            if required:
-                first=', '.join(objects[d] for d in required[:2])
-                if len(required)>2:first+=' and '+str(len(required)-2)+' more'
-                detail='<p class="small"><strong>Depends on</strong> '+e(first)+'</p>'+detail
-            items.append(row(str(len(batch))+' ×',batch[0]['action'],PURPOSE.get(kind,'Review the proposed change and its scope.'),
-                             'review' if kind in ('extend-role-assignable-scopes','retire-role-assignment') else 'create',
-                             '<p class="small">'+e(names)+'</p>'+detail))
-        title='Start here' if level==1 else 'Next'
-        if len(groups[level])==1:
-            title={'create-policySetDefinitions':'Combine the rules','create-policy-assignment':'Apply the policy',
-                   'create-role-assignment':'Grant the required access','create-exemption':'Restore the exception',
-                   'retire-role-assignment':'Retire the replaced grant'}.get(next(iter(groups[level])),title)
-        parts.append(card('Step '+str(level)+' · '+title,''.join(items)))
+    for (kind,dependent,bound),rows in batches:
+        batch=list(rows.values())
+        start=positions[batch[0]['id']]
+        number='Operation '+str(start) if len(batch)==1 else 'Operations '+str(start)+'–'+str(start+len(batch)-1)
+        title=batch[0]['action']
+        why=PURPOSE.get(kind,'Review the proposed change and its scope.')
+        required=list(dict.fromkeys(d for o in batch for d in o['depends_on']))
+        if kind=='create-policy-assignment':
+            if not dependent:
+                title='Assign existing definitions'
+                why='These definitions are already available. No creation is required before assigning them.'
+            else:
+                title='Assign newly prepared rules'
+                why='These assignments use definitions or initiatives prepared earlier in this plan.'
+            if any(str(o.get('identity_type')).lower()=='systemassigned' for o in batch):
+                why+=' Azure creates the system-assigned identity with its assignment.'
+        if kind=='create-role-assignment':
+            if bound:
+                title='Grant access to new policy identities'
+                why='The policy assignment must create the identity before it can receive this access.'
+            else:
+                title='Preserve access for existing principals'
+                why='The recipients already exist. These grants do not need a new policy identity.'
+                if dependent:why+=' First prepare the required role or scope.'
+        def describe(ids):
+            names=['#'+str(positions[d])+' '+byid[d]['object'] for d in ids[:2]]
+            return e(', '.join(names)+(' and '+str(len(ids)-2)+' more' if len(ids)>2 else ''))
+        next_ids=list(dict.fromkeys(d for o in batch for d in users[o['id']]))
+        body='<p>'+e(why)+'</p><p><strong>'+describe(list(rows))+'</strong></p>'
+        if required:body+='<p class="small">Requires '+describe(required)+'</p>'
+        if next_ids:body+='<p class="small">Needed by '+describe(next_ids)+'</p>'
+        body+=fold('View each operation and its scope', ''.join(map(explain,batch)))
+        parts.append(card(number+' · '+title,body))
     return '<div class="dep-flow">'+''.join(parts)+'</div>'
 
 def render_journey(s):
@@ -164,7 +179,7 @@ def render_journey(s):
     flow=dependency_steps(prep)
     if uncompiled:flow+='<p class="journey-warning">'+str(len(uncompiled))+' policy changes still need a plan. See the policy details.</p>'
     flow+=fold('Policy coverage and version details',policy_detail)+fold('Access, identities and approvals',body)
-    out+=stage(2,'What needs to happen first?',('The plan proposes '+str(len(prep))+' preparation changes. Follow the arrows to see which changes depend on earlier work.' if prep else 'Review coverage before changing the parent.'),flow)
+    out+=stage(2,'In what order are changes planned?',('The plan proposes '+str(len(prep))+' preparation changes. Numbers follow the saved plan. Arrows show order. “Requires” identifies a dependency.' if prep else 'Review coverage before changing the parent.'),flow)
     body='<div class="journey-route"><div><strong>'+e(source)+'</strong><small>Current parent</small></div><div class="arrow">→</div><div class="planned"><strong>'+e(target)+'</strong><small>Proposed parent</small></div></div><p>Change the parent of '+e(sub)+'. The subscription and its resources are not relocated to another region or recreated.</p>'
     if move:body+=('<p class="quiet">'+'All preparation dependencies must succeed before the parent changes.</p>'+fold('Exact move operation',op_table(move)))
     else:body+='<p class="journey-warning">No move operation compiled.</p>'

@@ -138,6 +138,8 @@ def verified_recursive_topology(source, target, subscription_node, tenant, clien
         return False
     if expand_children:
         roots=list(dict.fromkeys([source,target]))
+        paths=[n['id'].rsplit('/',1)[-1] for n in nodes
+               if n['type']=='management-group' and norm(n['id'])!=norm(MG+tenant)]
         # Prefer one visible tree. Explicit roots and path-only profiles bypass this.
         read_root=getattr(client,'tenant_hierarchy',None)
         if read_root:
@@ -160,7 +162,13 @@ def verified_recursive_topology(source, target, subscription_node, tenant, clien
         # Read overlapping fallback branches only once.
         roots=[r for r in roots if norm(r)!=norm(tenant)]
         roots=[r for r in roots if not any(norm(q)!=norm(r) and is_ancestor(MG+q,MG+r) for q in roots)]
+        # If tenant visibility is restricted, try the highest readable
+        # ancestor on each path, descending only when necessary.
+        if read_root and roots:
+            roots=paths
+        covered=set()
         for mg in roots:
+            if norm(MG+mg) in covered:continue
             try:tree=client.hierarchy(mg)
             except (AzureError,AttributeError,RuntimeError,NotImplementedError) as exc:
                 evidence['descendant_reads'].append({'root':mg,'status':'UNAVAILABLE','error_type':type(exc).__name__});evidence['warnings'].append('Descendant context unavailable for '+mg+'; verified ancestry retained. No sibling governance inferred.');continue
@@ -169,6 +177,7 @@ def verified_recursive_topology(source, target, subscription_node, tenant, clien
             known_below={k for k in merged if is_ancestor(MG+mg,k)}
             branch=merge_descendant_tree(merged,tree,tenant)
             missing=known_below-{norm(n['id']) for n in branch}
+            if not missing:covered.update(norm(n['id']) for n in branch)
             if missing:evidence['warnings'].append('Recursive tree for '+mg+' omitted previously verified nodes; retained the verified links. Visible context is partial.')
             evidence['descendant_reads'].append({'root':mg,'status':'PARTIAL_VISIBLE' if missing else 'VISIBLE_ONLY','nodes':len(branch),'previously_verified_nodes_omitted':len(missing)})
     evidence['visible_nodes']=len(merged)
