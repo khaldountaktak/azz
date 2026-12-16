@@ -4,6 +4,20 @@ A generic, preservation-first, Terraform-inspired planning tool for moving **one
 
 **Read-only release.** `plan` collects and compiles; `resolve` changes the saved plan through validated, typed inputs; `apply --dry-run` verifies and displays the saved operation previews. It never writes to Azure. Actual execution, live permission checking, resource-existence checking, execution journaling, runtime principal binding and rollback execution are future work. A clean static plan is not a guarantee of effective policy or permissions equivalence.
 
+## Testing a move under different ancestors
+
+Use a fresh plan for each source and target. The source must be the subscription’s actual direct parent. A saved request reuses the endpoint IDs and refreshes the hierarchy. If the endpoints change, supply the new IDs instead.
+
+```bash
+python3 main.py plan --source-management-group "$SOURCE_MG" --subscription "$SUBSCRIPTION_ID" \
+  --target-management-group "$TARGET_MG" --expected-tenant "$TENANT_ID" \
+  --full-topology --non-interactive
+```
+
+For system-assigned policy identities that may need replacement, the collector walks both parent chains by resource ID and reads shared scopes once. It combines these results with the subscription and descendant RBAC inventory. It uses Microsoft Graph transitiveMemberOf to check nested group memberships. Group links and incomplete reads require review. Read access to a subscription does not guarantee directory visibility. Keep the snapshot private, including `scope-data/identity-access.json`.
+
+In Issues & preflight, open **Compare policy identity permissions**. Matching role IDs alone cannot prove effective access. External resources, group membership changes, PIM, deny assignments and remediation eligibility require owner verification. If no direct or indirect assignment is found with complete reads, the default is to pause. Use `python3 main.py resolve --snapshot "$SNAPSHOT"` to record a reviewed exception. Recreating without grants can prevent remediation. Adding verified policy-declared built-in roles is new access on this subscription only, restricted to supported non-administrative roles and bound to the new assignment identity. No bulk approval covers these exceptions. For narrower access, leave the plan paused and agree the exact role and scope with the policy owner. Never reuse decisions after a topology change.
+
 ## Reading the topology and operation order
 
 Run `python3 main.py plan --request /path/to/migration-request.json --full-topology --non-interactive` to replace a saved subtree limit with tenant discovery for this new snapshot. The collector reads all accessible descendant pages and links children by parent ID. If the tenant read fails, it tries the recursive CLI tree and then readable ancestors. Visibility depends on permissions. Expand all shows the collected nodes. Detailed governance checks remain focused on the migration.

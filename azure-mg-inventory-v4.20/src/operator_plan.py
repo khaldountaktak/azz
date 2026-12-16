@@ -48,7 +48,7 @@ def operator_summary(bundle,result,compliance=None):
         if k=='move-subscription':name=a['source']+' -> '+a['target'];scope='';extra='Only changes the subscription parent; resources are not relocated.'
         elif k in ('create-policyDefinitions','create-policySetDefinitions','create-policy-definition-version','create-initiative-version') and p.get('version'):extra='Version '+p['version']
         elif k=='create-policy-assignment' and p.get('definitionVersion'):extra='Keep selector '+p['definitionVersion']
-        ops.append(dict(id=o['id'],kind=k,phase=o['phase'],action=OP_LABELS.get(k,k),object=name,scope=scope_name(scope) if scope else a['target'],detail=extra,depends_on=list(o['depends_on']),resource_id=o['resource_id'],principal_type=p.get('principalType'),principal_binding=p.get('principalId',{}).get('$operation') if isinstance(p.get('principalId'),dict) else None,condition_retained=bool(p.get('condition')),identity_type=(o.get('body') or {}).get('identity',{}).get('type'),version=p.get('version'),selector=p.get('definitionVersion'),scope_extension=result.get('role_scope_extensions',{}).get(norm(o['resource_id'])) if k=='extend-role-assignable-scopes' else None))
+        ops.append(dict(id=o['id'],identity_choice=o.get('identity_choice'),kind=k,phase=o['phase'],action=OP_LABELS.get(k,k),object=name,scope=scope_name(scope) if scope else a['target'],detail=extra,depends_on=list(o['depends_on']),resource_id=o['resource_id'],principal_type=p.get('principalType'),principal_binding=p.get('principalId',{}).get('$operation') if isinstance(p.get('principalId'),dict) else None,condition_retained=bool(p.get('condition')),identity_type=(o.get('body') or {}).get('identity',{}).get('type'),version=p.get('version'),selector=p.get('definitionVersion'),scope_extension=result.get('role_scope_extensions',{}).get(norm(o['resource_id'])) if k=='extend-role-assignable-scopes' else None))
     changes=[]
     for k,d in a['delta'].items():
         counts=Counter(c['action'] for c in result['changes'] if c['kind']==k)
@@ -56,7 +56,7 @@ def operator_summary(bundle,result,compliance=None):
     issues=result.get('blocker_details',{});byid={x['id']:x for x in issues.get('issues',[])};roots=[]
     for g in issues.get('groups',[]):
         x=byid[g['root']];ev=x.get('evidence',{});roots.append(dict(id=x['id'],code=x['code'],stage=x['stage'],title=ISSUE_LABELS.get(x['code'],x['code'].replace('_',' ').capitalize()),object=ev.get('role_name') or ev.get('name') or x['stage'],reason=x['reason'],next_action=x['next_action'],dependent=len(g['dependent_findings']),category=x['category'],unresolved_entries=len(ev.get('unknown_expressions',[]))))
-    titles={'OUTGOING_ADMIN_ACCESS':'Preserve or intentionally retire an existing administrative grant','INCOMING_ADMIN_ACCESS':'Accept intended destination inheritance','OBSERVED_PRIVILEGED_GRANT':'Authorize exact observed broad permissions','RETAINED_ROLE_REPLACEMENT':'Authorize equivalent replacement of a local grant'}
+    titles={'POLICY_IDENTITY_ACCESS':'Choose access for the replacement policy identity','OUTGOING_ADMIN_ACCESS':'Preserve or intentionally retire an existing administrative grant','INCOMING_ADMIN_ACCESS':'Accept intended destination inheritance','OBSERVED_PRIVILEGED_GRANT':'Authorize exact observed broad permissions','RETAINED_ROLE_REPLACEMENT':'Authorize equivalent replacement of a local grant'}
     questions=[dict(id=q['id'],kind=q['kind'],title=titles.get(q['kind'],q['kind'].replace('_',' ').capitalize()),role=q.get('candidate',{}).get('role_name'),deferred=q in result.get('deferred_questions',[])) for q in result.get('questions',[])+result.get('deferred_questions',[])]
     recorded=[]
     for d in result.get('resolved_decisions',[]):
@@ -65,7 +65,7 @@ def operator_summary(bundle,result,compliance=None):
     access=[]
     for c in result.get('access_proposals',[]):
         inherited=c['action']=='INHERIT_EXISTING_GRANT'
-        access.append(dict(action='Inherit existing grant (no Azure write)' if inherited else 'Preserve exact grant',role=c['role_name'],principal=c.get('original_principal'),principal_type=c.get('principal_type'),binding=c.get('binding_source') or '',source_scope=scope_name(c['source_scope']),assignment_scope_after=scope_name(c['assignment_scope_after']),pilot_coverage=scope_name(c['target_scope']),operation=c.get('operation_id') or 'None — inheritance',condition=c.get('condition'),approval_state=c['approval_state'],object=c['object']))
+        access.append(dict(action='Inherit existing grant (no Azure write)' if inherited else 'New remediation access' if c['action']=='NEW_REMEDIATION_ACCESS' else 'Preserve exact grant',role=c['role_name'],principal=c.get('original_principal'),principal_type=c.get('principal_type'),binding=c.get('binding_source') or '',source_scope=scope_name(c['source_scope']),assignment_scope_after=scope_name(c['assignment_scope_after']),pilot_coverage=scope_name(c['target_scope']),operation=c.get('operation_id') or 'None — inheritance',condition=c.get('condition'),approval_state=c['approval_state'],object=c['object']))
     from .inventory_view import build_hierarchy,build_inventory
     hierarchy=build_hierarchy(bundle)
     inventory=build_inventory(bundle,result,hierarchy,compliance)

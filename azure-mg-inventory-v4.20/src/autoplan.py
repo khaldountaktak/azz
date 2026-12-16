@@ -33,7 +33,7 @@ def screen_rows(rows,sub,anc):
     return result
 
 
-def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grants=None, retained_role_replacements=None, admin_preserve=None, admin_loss=None, admin_inherit=None, progress=None):
+def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grants=None, retained_role_replacements=None, admin_preserve=None, admin_loss=None, admin_inherit=None, progress=None, identity_choices=None):
     progress=progress or (lambda label: None)
     progress('Reconcile policies and roles')
     from .compiler import template, compile_plan, governance_signature
@@ -84,7 +84,13 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
             if str(identity.get('type','')).lower()=='systemassigned':
                 current_ids={norm(x['id']) for x in before['roles']}
                 selected=sorted({x['id'] for x in ident.get(k,{}).get('observedRoleAssignments',[]) if norm(x['id']) in current_ids})
-                why+=' New system identity and observed in-scope grants must be recreated; declared roles are not auto-granted.'
+                choice=(identity_choices or {}).get(k)
+                if choice=='RECREATE_WITHOUT_NEW_GRANTS':
+                    why+=' Recreate without new access. Remediation may fail.'
+                elif choice=='APPROVE_DECLARED_REMEDIATION_ROLES':
+                    why+=' Propose additional access for remediation subject to security approval.'
+                else:
+                    why+=' Verify permissions for the new identity. Existing grants are preserved where supported.'
             if identity and str(identity.get('type','')).lower() not in ('systemassigned','userassigned','none'):
                 problem('Unsupported policy identity reuse/recreation: '+r['id'])
             if ef & {'modify','append','deployifnotexists'}:
@@ -142,7 +148,7 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
         item.update(automatic_proposal=True,action='KEEP',approved=False,reviewer='',rationale='Automatic plan proposal; no approval asserted.')
         k=norm(item['object']); t=item['task']
         if t=='Decide equivalent policy coverage':
-            act,rep,sel=policy_choices[k];item.update(action=act,replacement_id=rep,role_assignment_ids=sel)
+            act,rep,sel=policy_choices[k];item.update(action=act,replacement_id=rep,role_assignment_ids=sel,identity_choice=(identity_choices or {}).get(k))
         elif t=='Review lost RBAC':
             act,rep=role_choices[k];item.update(action=act,replacement_id=rep)
         elif t=='Review lost exemption': item['action']='REMAP'
@@ -222,7 +228,7 @@ def propose(bundle, now=None, decisions=None, profile=None, progress=None):
         raise ValueError('Decision inputs do not match this snapshot, destination, profile or question set. Regenerate; no decisions reused across snapshots.')
     pending=list(decisions['decisions']); ids=[d.get('question_id') if isinstance(d,dict) else None for d in pending]
     if any(not isinstance(i,str) for i in ids) or len(set(ids))!=len(ids) or len(ids)>256:raise ValueError('Invalid, duplicate or excessive decision inputs')
-    result=baseline; accepted=[]; history=[]; state={'omitted':{},'grants':set(),'replacements':set(),'admin_preserve':set(),'admin_loss':set(),'admin_inherit':set()}; seen=set()
+    result=baseline; accepted=[]; history=[]; state={'identity_choices':{},'omitted':{},'grants':set(),'replacements':set(),'admin_preserve':set(),'admin_loss':set(),'admin_inherit':set()}; seen=set()
     while pending:
         qmap={q['id']:q for q in questions}; applicable=[d for d in pending if d['question_id'] in qmap]
         if not applicable:raise ValueError('Unknown or no longer actionable decision: '+', '.join(d['question_id'] for d in pending))
@@ -231,10 +237,10 @@ def propose(bundle, now=None, decisions=None, profile=None, progress=None):
             q=qmap[d['question_id']];HANDLERS[d['action']](state,q,d)
             history.append({**d,'object':q['object'],'evidence':q.get('conflicts',q.get('candidate'))});accepted.append(d)
         pending=[d for d in pending if d['question_id'] not in {x['question_id'] for x in applicable}]
-        key=digest([sorted(state['omitted']),sorted(state['grants']),sorted(state['replacements']),sorted(state['admin_preserve']),sorted(state['admin_loss']),sorted(state['admin_inherit'])])
+        key=digest([state['identity_choices'],sorted(state['omitted']),sorted(state['grants']),sorted(state['replacements']),sorted(state['admin_preserve']),sorted(state['admin_loss']),sorted(state['admin_inherit'])])
         if key in seen:raise ValueError('Decision loop detected; replan with corrected input')
         seen.add(key)
-        result=_propose_base(bundle,now=now,omitted=state['omitted'],profile=profile,privileged_grants=state['grants'],retained_role_replacements=state['replacements'],admin_preserve=state['admin_preserve'],admin_loss=state['admin_loss'],admin_inherit=state['admin_inherit'],progress=progress)
+        result=_propose_base(bundle,now=now,omitted=state['omitted'],profile=profile,privileged_grants=state['grants'],retained_role_replacements=state['replacements'],admin_preserve=state['admin_preserve'],admin_loss=state['admin_loss'],admin_inherit=state['admin_inherit'],progress=progress,identity_choices=state['identity_choices'])
         questions=derive_questions(bundle,result,profile)
     inputs={**template,'decisions':sorted(accepted,key=lambda d:d['question_id'])}
     result['schema_version']=3
@@ -249,7 +255,7 @@ def propose(bundle, now=None, decisions=None, profile=None, progress=None):
     result['questions']=questions if result['status']=='DECISION_REQUIRED' else []
     # Expose eligible administrative decisions even while unrelated technical
     # blockers remain. These decisions cannot waive the other blockers.
-    result['deferred_questions']=[q for q in questions if q['kind'] in ('OUTGOING_ADMIN_ACCESS','INCOMING_ADMIN_ACCESS','OBSERVED_PRIVILEGED_GRANT')] if result['status']=='BLOCKED' else []
+    result['deferred_questions']=[q for q in questions if q['kind'] in ('OUTGOING_ADMIN_ACCESS','INCOMING_ADMIN_ACCESS','OBSERVED_PRIVILEGED_GRANT','POLICY_IDENTITY_ACCESS')] if result['status']=='BLOCKED' else []
     from .issue_report import issue_details
     result['blocker_details']=issue_details(bundle,result)
     result['deferred_question_count']=len(questions) if result['status']=='BLOCKED' else 0

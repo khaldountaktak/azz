@@ -62,7 +62,7 @@ def dependency_steps(prep):
         if not set(deps)<=seen:
             return '<p class="journey-warning">The preparation order could not be verified. Review the exact dependencies below.</p>'
         for d in deps:users[d].append(o['id'])
-        key=(o['kind'],bool(deps),bool(o.get('principal_binding')))
+        key=(o['kind'],bool(deps),bool(o.get('principal_binding')),o.get('identity_choice'))
         if not batches or batches[-1][0]!=key or any(d in batches[-1][1] for d in deps):
             batches.append((key,{}))
         batches[-1][1][o['id']]=o
@@ -81,7 +81,7 @@ def dependency_steps(prep):
     positions={o['id']:i for i,o in enumerate(prep,1)}
     byid={o['id']:o for o in prep}
     parts=[]
-    for (kind,dependent,bound),rows in batches:
+    for (kind,dependent,bound,choice),rows in batches:
         batch=list(rows.values())
         start=positions[batch[0]['id']]
         number='Operation '+str(start) if len(batch)==1 else 'Operations '+str(start)+'–'+str(start+len(batch)-1)
@@ -105,6 +105,11 @@ def dependency_steps(prep):
                 title='Preserve access for existing principals'
                 why='The recipients already exist. These grants do not need a new policy identity.'
                 if dependent:why+=' First prepare the required role or scope.'
+        if choice=='RECREATE_WITHOUT_NEW_GRANTS':
+            why+=' No new permissions are planned. Remediation may fail.'
+        elif choice=='APPROVE_DECLARED_REMEDIATION_ROLES' and kind=='create-role-assignment':
+            title='New access for remediation'
+            why='These permissions were not observed on the previous identity. Verify least privilege and obtain security approval before granting them.'
         def describe(ids):
             names=['#'+str(positions[d])+' '+byid[d]['object'] for d in ids[:2]]
             return e(', '.join(names)+(' and '+str(len(ids)-2)+' more' if len(ids)>2 else ''))
@@ -164,7 +169,8 @@ def render_journey(s):
             who='the new managed identity of '+(identity or 'the replacement policy') if binding else ('the same '+str((ac or {}).get('principal_type') or o.get('principal_type') or 'principal').lower() if ac else 'the planned '+str(o.get('principal_type') or 'principal').lower())
             text='Grant this role to '+who+' on '+o['scope'].replace('Migrating subscription',sub,1)+'.'
             if o.get('condition_retained'):text+=' Keep the assignment condition.'
-            if ac:text+=' The original grant remains at '+ac['source_scope']+'.'
+            if ac and ac['action']=='New remediation access':text+=' New access requires security approval.'
+            elif ac:text+=' The original grant remains at '+ac['source_scope']+'.'
             role_rows.append(row('Grant',o['object'],text,'create',fold('Exact proposed operation',op_table([o]))))
         elif o['kind']=='extend-role-assignable-scopes':
             ext=o.get('scope_extension') or {}

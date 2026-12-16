@@ -70,7 +70,22 @@ def issue_details(bundle, result):
         if ev.get('kind')=='policies' and norm(obj) in identities:
             ev['observed_identity_grants']=[{'assignment':r['id'],'scope':prop(r,'scope'),**role_info(r)} for r in identities[norm(obj)].get('observedRoleAssignments',[])]
         low=reason.lower(); parent=None
-        if 'no observed current rbac grants for replacement policy identity' in low:
+        if any(low.startswith(x) for x in ('review replacement policy identity access','incomplete policy identity discovery','group-based policy identity access','unresolved policy rules prevent identity')):
+            code='POLICY_IDENTITY_GRANTS';category='DEPENDENCY';stage='dependency-resolution'
+            scan=a.get('identity_discovery',{}).get(norm(obj),{})
+            ev['identity_discovery']=scan
+            impact='Replacement access requires review before rehearsal.'
+            if 'incomplete' in low:
+                action='Check the missing reads listed above. Verify directory membership visibility and role assignment reads at the affected scopes, then collect again. A failed read cannot establish absence of access.'
+            elif 'group-based' in low:
+                action='Review the group IDs and role scopes in Evidence with the group owner. A new identity does not inherit the previous identity’s group membership. Prepare an approved replacement separately.'
+            elif 'unresolved' in low:
+                action='Resolve policy versions, parameters and effects before deciding remediation permissions.'
+            else:
+                category='AUTHORIZATION'
+                reason='No direct or group grant was found in the visible migration scopes.'
+                action='Review the options in Decisions. Check external dependencies before accepting no grants. Any added role requires separate authorization.'
+        elif 'no observed current rbac grants for replacement policy identity' in low:
             from .conflicts import expand
             code='POLICY_IDENTITY_GRANTS';category='DEPENDENCY';stage='dependency-resolution'
             rules,unknown=expand([objects[norm(obj)]],list(definitions.values())) if norm(obj) in objects else ([],[None])

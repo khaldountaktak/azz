@@ -23,15 +23,16 @@ def authorize_replacement(state, question, decision):
 def admin_preserve(state,question,decision):state['admin_preserve'].add(question['candidate']['key'])
 def admin_loss(state,question,decision):state['admin_loss'].add(question['candidate']['key'])
 def admin_inherit(state,question,decision):state['admin_inherit'].add(question['candidate']['key'])
-HANDLERS={OMIT:omit_source,AUTHORIZE_GRANT:authorize_grant,AUTHORIZE_REPLACEMENT:authorize_replacement,PRESERVE_ADMIN:admin_preserve,ACCEPT_ADMIN_LOSS:admin_loss,ACCEPT_ADMIN_INHERIT:admin_inherit}
+from .identity_access import GRANT,NONE,assessment
+
+def decide_identity(state,question,decision):
+    state['identity_choices'][norm(question['object'])]=decision['action']
+
+HANDLERS={GRANT:decide_identity,NONE:decide_identity,OMIT:omit_source,AUTHORIZE_GRANT:authorize_grant,AUTHORIZE_REPLACEMENT:authorize_replacement,PRESERVE_ADMIN:admin_preserve,ACCEPT_ADMIN_LOSS:admin_loss,ACCEPT_ADMIN_INHERIT:admin_inherit}
 
 
 def derive_questions(bundle, result, profile):
-    """Offer a real local alternative only for a simple stateless lost Deny assignment.
-
-    Never offer a generic override: inherited target policies, identities, initiative
-    members, exemptions and unresolved applicability require a changed baseline.
-    """
+    """Offer only typed, evidence-bound alternatives for eligible findings."""
     if bundle['errors'] or bundle['metadata'].get('error_count') or not bundle['metadata'].get('detailed_states'):
         return []
     if any('stale or future dated' in x or 'projection' in x.lower() or 'Topology does not' in x for x in result['blockers']): return []
@@ -57,6 +58,26 @@ def derive_questions(bundle, result, profile):
             if unknown or len(rules)!=1 or rules[0]['member'] or rules[0]['effect']!='deny' or not constraints(rules[0]): continue
             grouped.setdefault(original,[]).append(finding)
     questions=[]
+    for key in sorted(recreated):
+        if key not in source:continue
+        row=source[key]
+        messages=[m for m in result['blockers'] if m.endswith(row['id']+': Review replacement policy identity access')]
+        if len(messages)!=1:continue
+        c=assessment(bundle,row)
+        if not c or c['missing'] or c['indirect'] or c['unknown_rules']:continue
+        scope='/subscriptions/'+result['subscription']
+        roles=', '.join(x['name'] for x in c['roles'])
+        c.update(role_name=roles or 'No verified automatic grant',original_principal=c['principal'],
+                 source_scope=prop(row,'scope'),target_scope=scope,binding_source=row['id'])
+        options=[dict(value='PAUSE',label='Keep blocked for access review',effect='Verify external scopes or prepare a narrower role with the security owner.'),
+                 dict(value=NONE,label='Recreate without new grants',effect='No RBAC assignment is added. Remediation may fail. Confirm that this is acceptable.')]
+        if roles and profile['allow_privileged_grant_decisions']:
+            options.append(dict(value=GRANT,label='Propose new access — '+roles,effect='Add these roles on '+scope+' only to the new policy identity. Requires explicit security approval.'))
+        questions.append(dict(id='Q-'+digest(['identity-access-v1',key,c])[:16],kind='POLICY_IDENTITY_ACCESS',
+            object=row['id'],name=prop(row,'displayName') or row['id'],candidate=c,resolves=messages,
+            question='No grant was found in the visible migration scopes. How should the replacement identity be handled?',
+            risk=('Remediation may require access. ' if c['requires_remediation_access'] else 'No active Modify or DeployIfNotExists effect was identified. ')+'External scopes and effective access need owner verification. New roles increase privileges.',
+            confirm='CONFIRM IDENTITY PLAN',default='PAUSE',options=options))
     for original,findings in sorted(grouped.items()):
         r=source[original]; evidence=sorted(findings,key=lambda f:f['id'])
         questions.append({'id':'Q-'+digest(['source-policy-loss-v1',original,[f['id'] for f in evidence]])[:16], 'kind':'SOURCE_POLICY_CONFLICT', 'object':r['id'], 'name':prop(r,'displayName') or r.get('name') or r['id'].rsplit('/',1)[-1], 'conflicts':evidence, 'resolves':['Exact destination conflict candidate '+f['id']+'; resolve configuration and review fresh plan.' for f in evidence], 'confirm':'ACCEPT LOSS', 'question':'Should the conflicting source Deny assignment be deliberately omitted from the replacement plan?', 'default':'PRESERVE_AND_BLOCK', 'options':[{'value':'PRESERVE_AND_BLOCK','label':'Preserve source policy; keep migration blocked','effect':'No decision is recorded. Resolve destination governance or choose another target, then replan.'},{'value':OMIT,'label':'Accept loss of this source policy; inherit destination policy','effect':'Remove the source replacement assignment and its unused planned dependencies; do not change destination governance. Re-run conflict screening.'}], 'risk':'This is a deliberate governance change, not proof of equivalent protection. Requires governance owner approval; existing resources may become noncompliant and future writes may be denied.'})
@@ -179,7 +200,10 @@ def render_questions(result):
     out=('<p><strong>Technical blockers remain.</strong> You can record these specific governance choices now; this will not authorize migration or clear unrelated blockers.</p>' if result['status']=='BLOCKED' else '')+'<h3>Decisions required ('+str(len(questions))+')</h3><p>Only supported choices are shown. Leave the default to preserve governance and remain blocked. Export choices, then recompile locally. This report never contacts Azure.</p>'
     for i,q in enumerate(questions):
         evidence=q.get('conflicts',q.get('candidate'))
-        if q.get('conflicts'):
+        if q['kind']=='POLICY_IDENTITY_ACCESS':
+            c=q['candidate']
+            overview=table(['Current identity','Proposed scope','Available remediation roles'],[(c['original_principal'],c['target_scope'],c['role_name'])])
+        elif q.get('conflicts'):
             overview=table(['Conflict','Affected assignments','Allowed values / evidence'],[(f['category'],' | '.join(f['assignments']),str(f['evidence'])) for f in q['conflicts']])
         else:
             c=q['candidate'];incoming=q['kind']=='INCOMING_ADMIN_ACCESS'

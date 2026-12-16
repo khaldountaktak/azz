@@ -96,6 +96,14 @@ def render_plan_report(path,b,result,snapshot,historical=False):
     evidence+=fold('Terraform / GitOps handoff',raw(result.get('gitops_handoff',{})))+fold('Provider strategy evaluations',raw(result.get('strategy_evaluations',[])))+fold('Definition remaps',raw(result.get('definition_remaps',{})))+fold('Verified custom version relocation evidence (live verification pending)',raw(result.get('version_relocations',{})))+fold('Simulated transition journal',raw(result.get('transition_rehearsal',{})))
     if (snapshot/'scope-data/policy-version-analysis.json').exists():evidence+=fold('Selected policy version collection',raw(read(snapshot/'scope-data/policy-version-analysis.json')))
     if (snapshot/'hierarchy.json').exists():evidence+=fold('Hierarchy discovery evidence',raw(read(snapshot/'hierarchy.json')))
+    comparison_html=''
+    if a.get('identity_discovery'):
+        from .identity_access import comparison
+        checks=[comparison(b,r) for r in d['policies']['lost']]
+        comparison_html=fold('Compare policy identity permissions', '<p>Role IDs are compared across visible scopes. A matching name alone cannot establish effective access. External resources, exclusions and remediation eligibility require owner verification.</p>'+table(
+            ['Assignment','Policy effect','Direct roles','Declared roles without a direct match','Group grants','Missing reads'],
+            [(x['name'],x['required'],', '.join(x['direct']) or 'None observed',', '.join(x['absent']) or '—',x['groups'],', '.join(x['missing']) or '—') for x in checks if x]))
+        evidence+=fold('Policy identity discovery — ancestors, groups and unreadable scopes',raw(a['identity_discovery']))
     evidence+=fold('Proposed privileged access changes (global approval pending)',raw(result.get('access_proposals',[])))
     evidence+=fold('Structured blocker evidence',raw(result.get('blocker_details',{})))
     if (snapshot/'collection-log.json').exists():
@@ -105,7 +113,7 @@ def render_plan_report(path,b,result,snapshot,historical=False):
     summary=operator_summary(b,result,compliance=data['compliance'])
     from .operator_view import CSS,review_panel
     summary['historical']=historical
-    issues=CSS+'<div class="operator"><p class="eyebrow">Review summary</p>'+review_panel(summary,detailed=True)+numeric_version_review(result)+'</div>'+render_questions(result)+fold('Detailed phase checks, diagnostics and preflight evidence',issues)
+    issues=CSS+'<div class="operator"><p class="eyebrow">Review summary</p>'+review_panel(summary,detailed=True)+numeric_version_review(result)+'</div>'+comparison_html+render_questions(result)+fold('Detailed phase checks, diagnostics and preflight evidence',issues)
     from .layer_view import technical_inventory
     evidence=STYLE+fold('Technical plan, exact operations and rehearsal',plan)+fold('Additional inventory: referenced templates and workload context',technical_inventory(summary['inventory']))+evidence
     plan=STYLE+render_operator(summary)

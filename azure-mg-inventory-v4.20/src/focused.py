@@ -148,6 +148,14 @@ class FocusedInventory(Inventory):
             for label, rows in self.batch(tasks):
                 if rows is not None:
                     data[label]=rows; self.save('scope-data/'+label+'.json',rows)
+            identity_discovery={}
+            if not observed_only and hasattr(self.client,'identity_groups'):
+                from .identity_access import discover
+                identity_discovery=discover(self.client,self.topology,data,source,target,sub,tenant)
+                if identity_discovery:
+                    self.save('scope-data/identity-access.json',identity_discovery)
+                    for side in ('source-roles','target-roles'):
+                        if side in data:self.save('scope-data/'+side+'.json',data[side])
             if 'compliance' in data: self.compliance.append({'subscription':sid,**data['compliance'].get('results',{})})
             # atScope() and include-inherited return visible ancestor assignments.
             # Descendant queries may also return unrelated rows: keep only this sub.
@@ -237,6 +245,7 @@ class FocusedInventory(Inventory):
             for e in result['exemptions']['retained']:
                 if norm(prop(e,'policyAssignmentId')) in lost_ids: finding('Exemption reference',e['id'],'Exemption references an assignment no longer inherited; review mapping.')
             self.analysis={'observed_only':observed_only,'source':source,'target':target,'subscription':sid,'status':'partial' if self.errors else 'projection-only','delta':result,'findings':findings}
+            if identity_discovery:self.analysis['identity_discovery']=identity_discovery
             self.save('migration-impact.json',self.analysis)
         except Exception as e:
             record=diagnostic('focused-inventory',e,(source,sid,target))

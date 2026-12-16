@@ -206,12 +206,40 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         if it=='systemassigned':
             if not r.get('location'): raise ValueError('Missing managed identity location')
             body.update(identity={'type':'SystemAssigned'},location=r['location'])
-            if not decision.get('role_assignment_ids'): raise ValueError('No observed current RBAC grants for replacement policy identity; validate required permissions')
+            from .identity_access import assessment,GRANT,NONE
+            review=assessment(bundle,r) if automatic else None
+            choice=decision.get('identity_choice') if automatic else None
+            if review and review['indirect']:
+                raise ValueError('Group-based policy identity access needs review: '+', '.join(x['role']+' at '+x['scope'] for x in review['indirect']))
+            if review and review['missing']:
+                raise ValueError('Incomplete policy identity discovery: '+', '.join(review['missing']))
+            if not decision.get('role_assignment_ids'):
+                if not review:raise ValueError('No observed current RBAC grants for replacement policy identity; validate required permissions')
+                if review['unknown_rules']:raise ValueError('Unresolved policy rules prevent identity permission review')
+                if choice not in (NONE,GRANT):raise ValueError('Review replacement policy identity access')
+                if choice==GRANT and (not review['roles'] or not planning_profile.get('allow_privileged_grant_decisions',True)):
+                    raise ValueError('Unsupported additional remediation access')
+            elif choice:raise ValueError('An identity decision cannot replace existing grants')
         if it=='userassigned':body.update(identity={'type':'UserAssigned','userAssignedIdentities':{i:{} for i in ua}},location=r['location'])
         oid=add('create-policy-assignment',rid,body,deps,api='2025-11-01',rollback={'method':'DELETE','resource_id':rid,'only_if_created_by_run':True}); created.append({'id':rid,'scope':sub,**body}); replacements[norm(r['id'])]=rid
         if it=='systemassigned':
             observed=next((x['observedRoleAssignments'] for x in bundle['identities'] if norm(x['assignmentId'])==norm(r['id'])),[]); selected=decision['role_assignment_ids']
             if not isinstance(selected,list) or len(set(selected))!=len(selected): raise ValueError('Invalid role selection')
+            if choice:
+                ops[-1]['identity_choice']=choice
+                ops[-1]['precondition']+=' Verify effective access, group links and remediation with the policy owner before any change.'
+                if choice==GRANT:
+                    for role in review['roles']:
+                        scoped_role=sub+AUTH+'roleDefinitions/'+role['id'].rsplit('/',1)[-1]
+                        grant_id=sub+AUTH+'roleAssignments/'+str(uuid.uuid5(uuid.NAMESPACE_URL,norm(rid)+'|remediation|'+norm(scoped_role)))
+                        props_grant={'roleDefinitionId':scoped_role,'principalType':'ServicePrincipal','principalId':{'$operation':oid,'path':'identity.principalId'}}
+                        add('create-role-assignment',grant_id,{'properties':props_grant},[oid],api='2022-04-01',rollback={'method':'DELETE','resource_id':grant_id,'only_if_created_by_run':True})
+                        access_proposals.append(dict(key=digest([r['id'],scoped_role,sub]),object=r['id'],
+                            action='NEW_REMEDIATION_ACCESS',role_id=scoped_role,role_name=role['name'],
+                            source_scope='No observed grant',target_scope=sub,assignment_scope_after=sub,
+                            original_principal=None,principal_type='ServicePrincipal',binding_source=r['id'],
+                            operation_id=ops[-1]['id'],approval_state='PENDING_WHOLE_PLAN'))
+                        ops[-1].update(identity_choice=choice,precondition='NEW access. Verify security owner authorization, least privilege and exact scope before any write.')
             obs={norm(x['id']):x for x in observed}
             for selected_id in selected:
                 rr=obs.get(norm(selected_id)); rd=getrole(rr or {})
@@ -464,7 +492,7 @@ def accept_approval(result, approval):
 
 def governance_signature(b):
     a=b['analysis']; d=a['delta']
-    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
+    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'),'identity_discovery':a.get('identity_discovery',{}), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
 
 def check_fresh(result, original, fresh, now=None):
     result=copy.deepcopy(result); now=now or datetime.now(timezone.utc)

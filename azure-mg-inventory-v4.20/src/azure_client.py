@@ -174,6 +174,28 @@ class AzureClient:
     def exemptions(self, scope, descendants=False):
         return self.run(['policy', 'exemption', 'list', '--scope', scope, '--disable-scope-strict-match', 'true', '--filter', 'atScopeAndBelow()' if descendants else 'atScope()'])
 
+    def identity_groups(self, principal):
+        # Graph expands nested memberships. No directory writes or name lookups.
+        import uuid
+        path='/v1.0/servicePrincipals/'+str(uuid.UUID(principal))+'/transitiveMemberOf'
+        url='https://graph.microsoft.com'+path+'?$select=id'
+        groups=set()
+        seen=set()
+        while url:
+            parts=urlsplit(url)
+            if (parts.scheme!='https' or parts.netloc!='graph.microsoft.com' or
+                    parts.path.lower()!=path.lower() or parts.fragment or url in seen):
+                raise ValueError('Unexpected group membership continuation')
+            seen.add(url)
+            page=self.run(['rest','--method','get','--url',url])
+            if not isinstance(page.get('value'),list):raise ValueError('Incomplete group membership')
+            for item in page['value']:
+                kind=item.get('@odata.type')
+                if kind=='#microsoft.graph.group':groups.add(str(uuid.UUID(item['id'])))
+                elif kind!='#microsoft.graph.directoryRole':raise ValueError('Unknown membership type')
+            url=page.get('@odata.nextLink')
+        return sorted(groups)
+
     def roles(self, scope, descendants=False):
         args = ['role', 'assignment', 'list', '--fill-principal-name', 'false', '--include-inherited']
         if descendants:
