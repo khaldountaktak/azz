@@ -81,19 +81,32 @@ def expand(rows, definitions):
     return rules,unknown
 
 def constraints(r):
-    # Only the simple deny: field notIn a literal/parameter list. Complex conditions remain unproven.
+    # Normalize simple equivalent allowlists. Preserve other allOf terms as guards.
     c=r['condition']
     if r['effect']!='deny' or not isinstance(c,dict): return None
-    guards=[]
-    if set(c)=={'allOf'} and isinstance(c['allOf'],list):
-        matches=[x for x in c['allOf'] if isinstance(x,dict) and set(x)=={'field','notIn'}]
-        if len(matches)!=1: return None
-        c=matches[0]; guards=[x for x in r['condition']['allOf'] if x is not c]
-    if set(c)!={'field','notIn'}: return None
-    try: values=resolve(c['notIn'],r['parameters']); guard=sorted(json.dumps(resolve(x,r['parameters']),sort_keys=True) for x in guards)
-    except ValueError: return None
-    if not isinstance(c['field'],str) or not isinstance(values,list) or not all(isinstance(x,str) for x in values): return None
-    return c['field'].lower(),set(x.lower() for x in values),guard
+    def allowlist(term):
+        if not isinstance(term,dict): return None
+        negated=set(term)=={'not'}
+        inner=term['not'] if negated else term
+        if not isinstance(inner,dict) or not isinstance(inner.get('field'),str): return None
+        many,single=('in','equals') if negated else ('notIn','notEquals')
+        if set(inner)=={'field',many}: return inner['field'],inner[many],False
+        if set(inner)=={'field',single}: return inner['field'],inner[single],True
+    terms=c['allOf'] if set(c)=={'allOf'} else [c]
+    if not isinstance(terms,list):return None
+    matches=[(term,allowlist(term)) for term in terms]
+    # Prefer the original list predicate when a scalar guard also exists.
+    options=[(term,item) for term,item in matches if item and not item[2]] or [
+        (term,item) for term,item in matches if item]
+    if len(options)!=1:return None
+    term,(field,raw,single)=options[0]
+    try:
+        values=resolve(raw,r['parameters'])
+        guard=sorted(json.dumps(resolve(x,r['parameters']),sort_keys=True) for x in terms if x is not term)
+    except ValueError:return None
+    if single:values=[values]
+    if not isinstance(values,list) or not all(isinstance(x,str) for x in values):return None
+    return field.lower(),set(x.lower() for x in values),guard
 
 def writes(r):
     if r['effect'] not in ('modify','append'): return []

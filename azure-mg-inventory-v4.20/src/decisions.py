@@ -196,6 +196,8 @@ def render_questions(result):
     import json
     questions=result['questions'] or result.get('deferred_questions',[])
     if not questions:
+        if any(x['code']=='POLICY_CONFLICT_CANDIDATE' for x in result.get('blocker_details',{}).get('issues',[])):
+            return '<h3>Policy review required</h3><p>Resolve the conflicting rules above with the policy owners and run the plan again. Both policies remain in the proposal.</p>'
         return '<h3>Decisions</h3><p>No actionable question is required. Any remaining blockers need a corrected configuration or new evidence, not an approval checkbox.</p>'
     out=('<p><strong>Technical blockers remain.</strong> You can record these specific governance choices now; this will not authorize migration or clear unrelated blockers.</p>' if result['status']=='BLOCKED' else '')+'<h3>Decisions required ('+str(len(questions))+')</h3><p>Only supported choices are shown. Leave the default to preserve governance and remain blocked. Export choices, then recompile locally. This report never contacts Azure.</p>'
     for i,q in enumerate(questions):

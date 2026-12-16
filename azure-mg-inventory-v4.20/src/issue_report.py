@@ -137,6 +137,20 @@ def issue_details(bundle, result):
                 action='Check the listed definition versions in Azure against the requested selector. In Evidence, open Selected policy version collection and check failed list or exact-version reads. Restore read access if denied. If no version matches, ask the policy owner to verify the published history before replanning.'
         elif 'conflict candidate' in low:
             code='POLICY_CONFLICT_CANDIDATE';category='CONFLICT_CANDIDATE';stage='preparation' if 'exact preparation' in low else 'destination';ev={'findings':[f for f in result.get('conflicts',{}).get(stage,{}).get('findings',[]) if f['id'] in message]};action='Review the actual rules, guard conditions, effective versions and exclusions with the governance owner. Establish compatible governance; do not silently disable a policy.';impact='The supported static checks detected potentially incompatible requirements.'
+            for finding in ev['findings']:
+                evidence=finding['evidence']
+                field=evidence['field']
+                names=[prop(objects.get(norm(i),{}),'displayName') or i for i in finding['assignments']]
+                if finding['category']=='DISJOINT_DENY':
+                    lists=[', '.join(evidence['allowed_'+side]) or '(empty)' for side in ('a','b')]
+                    reason=f'{names[0]} allows {lists[0]}. {names[1]} allows {lists[1]}. No value for {field} satisfies both where they apply together.'
+                    action=f'Which {field} values should be allowed? Confirm the overlap and agree on a common allowed value with both owners. Update the policy configuration and replan.'
+                elif finding['category']=='MULTI_DENY_EMPTY_INTERSECTION':
+                    reason=f'No common value for {field} across '+', '.join(names)+'.'
+                    action=f'Compare all allowed lists for {field} together. Agree on a shared value with the policy owners and replan.'
+                elif finding['category']=='CONTRADICTORY_WRITE':
+                    reason=f'{names[0]} and {names[1]} propose incompatible changes to {field}.'
+                    action=f'Agree on the intended value of {field} with both owners, align the rules and replan.'
         elif 'future role availability' in low or 'role unavailable' in low or 'broad custom role is unavailable' in low:
             code='ROLE_AVAILABILITY';category='DEPENDENCY';action='Verify the exact role definition and assignableScopes against both branches and the pilot scope. Reuse an equivalent available role or prepare a supported authorized replacement; do not assume an inaccessible scope is available.';impact='The retained or replacement grant may not be valid after moving.'
         elif 'new supported resource restriction' in low:

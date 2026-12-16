@@ -17,6 +17,7 @@ DEFAULT = {
     'allow_custom_role_cloning': True,
     'allow_custom_role_scope_extension': True,
     'allow_retained_role_replacement_decisions': True,
+    'recreate_lost_policy_assignments': True,
     'allow_cross_id_policy_reuse': True,
     'allow_equivalent_role_reuse': True,
     'allow_equivalent_definition_remap': True,
@@ -35,7 +36,7 @@ def normalize_profile(profile=None):
     for key, maximum in [('max_snapshot_age_hours', 24), ('max_fresh_age_minutes', 60)]:
         if type(p[key]) is not int or not 1 <= p[key] <= maximum:
             raise ValueError(key+' must be an integer from 1 to '+str(maximum))
-    for key in ('review_each_access_change','discover_branch_children','allow_explicit_policy_loss','allow_custom_policy_cloning','allow_custom_role_cloning','allow_custom_role_scope_extension','allow_privileged_grant_decisions','allow_admin_access_decisions','allow_retained_role_replacement_decisions','allow_cross_id_policy_reuse','allow_equivalent_role_reuse','allow_equivalent_definition_remap'):
+    for key in ('recreate_lost_policy_assignments','review_each_access_change','discover_branch_children','allow_explicit_policy_loss','allow_custom_policy_cloning','allow_custom_role_cloning','allow_custom_role_scope_extension','allow_privileged_grant_decisions','allow_admin_access_decisions','allow_retained_role_replacement_decisions','allow_cross_id_policy_reuse','allow_equivalent_role_reuse','allow_equivalent_definition_remap'):
         if type(p[key]) is not bool:
             raise ValueError(key+' must be boolean')
     allowed=p['allowed_target_management_groups']

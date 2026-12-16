@@ -206,7 +206,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         if it=='systemassigned':
             if not r.get('location'): raise ValueError('Missing managed identity location')
             body.update(identity={'type':'SystemAssigned'},location=r['location'])
-            from .identity_access import assessment,GRANT,NONE
+            from .identity_access import assessment,GRANT,NONE,PROPOSE
             review=assessment(bundle,r) if automatic else None
             choice=decision.get('identity_choice') if automatic else None
             if review and review['indirect']:
@@ -216,8 +216,17 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
             if not decision.get('role_assignment_ids'):
                 if not review:raise ValueError('No observed current RBAC grants for replacement policy identity; validate required permissions')
                 if review['unknown_rules']:raise ValueError('Unresolved policy rules prevent identity permission review')
-                if choice not in (NONE,GRANT):raise ValueError('Review replacement policy identity access')
-                if choice==GRANT and (not review['roles'] or not planning_profile.get('allow_privileged_grant_decisions',True)):
+                if choice is None and not planning_profile.get('review_each_access_change',False):
+                    roles=bundle['analysis']['delta']['roles']
+                    observed=any(norm(prop(row,'principalId'))==review['principal']
+                                 for part in ('retained','lost','gained') for row in roles[part])
+                    if not observed and review['principal']!='/' and review['groups'] is not None:
+                        if review['roles'] and planning_profile.get('allow_privileged_grant_decisions',True):
+                            choice=PROPOSE
+                        elif not review['requires_remediation_access']:
+                            choice=NONE
+                if choice not in (NONE,GRANT,PROPOSE):raise ValueError('Review replacement policy identity access')
+                if choice in (GRANT,PROPOSE) and (not review['roles'] or not planning_profile.get('allow_privileged_grant_decisions',True)):
                     raise ValueError('Unsupported additional remediation access')
             elif choice:raise ValueError('An identity decision cannot replace existing grants')
         if it=='userassigned':body.update(identity={'type':'UserAssigned','userAssignedIdentities':{i:{} for i in ua}},location=r['location'])
@@ -228,7 +237,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
             if choice:
                 ops[-1]['identity_choice']=choice
                 ops[-1]['precondition']+=' Verify effective access, group links and remediation with the policy owner before any change.'
-                if choice==GRANT:
+                if choice in (GRANT,PROPOSE):
                     for role in review['roles']:
                         scoped_role=sub+AUTH+'roleDefinitions/'+role['id'].rsplit('/',1)[-1]
                         grant_id=sub+AUTH+'roleAssignments/'+str(uuid.uuid5(uuid.NAMESPACE_URL,norm(rid)+'|remediation|'+norm(scoped_role)))

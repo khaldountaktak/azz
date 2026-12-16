@@ -6,6 +6,7 @@ from .conflicts import expand
 from .providers.rbac import permissions_signature,privilege_facts
 
 NONE='RECREATE_WITHOUT_NEW_GRANTS'
+PROPOSE='PROPOSE_DECLARED_REMEDIATION_ROLES'
 GRANT='APPROVE_DECLARED_REMEDIATION_ROLES'
 
 def inherited_grants(rows,scopes):

@@ -10,6 +10,8 @@ class StrategyRegistry:
     def evaluate(self,kind,source,future,bundle,covers,exrefs=(),profile=None):
         candidates=self.providers[kind].candidates(source,future,bundle,covers,exrefs)
         profile=profile or {}
+        if kind=='policies' and profile.get('recreate_lost_policy_assignments'):
+            candidates=[]
         if kind=='policies' and not profile.get('allow_cross_id_policy_reuse',True):candidates=[x for x in candidates if x['relation']=='IDENTICAL_CONFIGURATION']
         if kind=='roles' and not profile.get('allow_equivalent_role_reuse',True):candidates=[x for x in candidates if x['relation']=='IDENTICAL_CONFIGURATION']
         # Keep equivalent grants at their existing ancestor rather than

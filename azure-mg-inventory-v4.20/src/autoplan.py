@@ -80,17 +80,12 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
         elif match and not identity and k not in exrefs and not unknown and ef and ef <= {'deny','audit','auditifnotexists','disabled','denyaction','manual'}:
             action='REUSE'; replacement=match['candidate']; why='Reuse '+match['relation']+'; candidate covers the pilot, with no identity or observed exemption mismatch. Static comparison only; verify versions and applicability.'
         else:
-            action='RECREATE'; replacement=''; why='No sufficiently strong reusable match; preserve source configuration at subscription scope.'
+            action='RECREATE'; replacement=''; why='Preserve the outgoing assignment at subscription scope, independent of destination inheritance.'
             if str(identity.get('type','')).lower()=='systemassigned':
                 current_ids={norm(x['id']) for x in before['roles']}
                 selected=sorted({x['id'] for x in ident.get(k,{}).get('observedRoleAssignments',[]) if norm(x['id']) in current_ids})
-                choice=(identity_choices or {}).get(k)
-                if choice=='RECREATE_WITHOUT_NEW_GRANTS':
-                    why+=' Recreate without new access. Remediation may fail.'
-                elif choice=='APPROVE_DECLARED_REMEDIATION_ROLES':
-                    why+=' Propose additional access for remediation subject to security approval.'
-                else:
-                    why+=' Verify permissions for the new identity. Existing grants are preserved where supported.'
+                if selected:
+                    why+=' Preserve observed grants for the replacement identity where supported.'
             if identity and str(identity.get('type','')).lower() not in ('systemassigned','userassigned','none'):
                 problem('Unsupported policy identity reuse/recreation: '+r['id'])
             if ef & {'modify','append','deployifnotexists'}:
@@ -164,7 +159,14 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
     result['operations']=ordered
     result['blockers']=list(dict.fromkeys(result['blockers']+exceptions+graph_problems))
     result['status']='BLOCKED' if result['blockers'] else 'READY_FOR_DRY_RUN'
+    from .identity_access import GRANT,NONE,PROPOSE
+    choices={norm(o['resource_id']):o.get('identity_choice') for o in ordered if o['kind']=='create-policy-assignment'}
     for c in changes:
+        choice=choices.get(norm(result['replacement_assignments'].get(norm(c['object']))))
+        if choice in (GRANT,PROPOSE):
+            c['reason']+=' Propose additional access for remediation subject to security approval.'
+        elif choice==NONE:
+            c['reason']+=' No new permissions proposed. Verify remediation needs.'
         if norm(c['object']) in result.get('retired_roles',{}):
             c.update(action='REPLACE',reason='Explicitly authorized exact-permission replacement of source-scoped role, grant first and verify live access before retiring original.',replacement=result['retired_roles'][norm(c['object'])]['replacement_operation'])
     # Make the actual assignment location explicit; pilot coverage is not placement.

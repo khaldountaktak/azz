@@ -3,6 +3,7 @@ No writes, new decisions, or changes to planner semantics.
 """
 from collections import Counter
 from .report import e, table
+from .identity_access import GRANT,PROPOSE
 
 CSS='''<style>
 .operator .journey{margin:14px 0 22px}.operator .journey-stage{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;position:relative;padding:0 0 26px}.operator .journey-stage:not(:last-child):before{content:'';position:absolute;left:16px;top:31px;bottom:0;border-left:1px solid #bdcbd9}.operator .journey-stage .step-number{position:relative}.operator .journey-stage h4{font-size:17px;margin:4px 0 5px}.operator .journey-stage .why{color:#52657b;font-size:13px;margin:0 0 10px}.operator .journey-card{border:1px solid #dce3ec;border-radius:8px;padding:12px 14px;margin:8px 0;background:white;overflow-wrap:anywhere}.operator .journey-card h5{font-size:14px;margin:0 0 5px;color:#213247}.operator .journey-card p{font-size:13px;margin:3px 0 6px}.operator .journey-card .small{font-size:12px;color:#52657b}.operator .journey-card .action-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:650}.operator .journey-card .tag{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:#3e627d}.operator .journey-card .tag.create{color:#21578e}.operator .journey-card .tag.keep{color:#32604d}.operator .journey-card .tag.review{color:#9a651d}.operator .journey-card details{margin:6px 0}.operator .journey-card summary{font-size:12px}.operator .journey-card ul{margin:6px 0;padding-left:18px;font-size:13px}.operator .journey-card li{padding:3px 0}.operator .journey-action{border-top:1px solid #e8edf2;padding:8px 0}.operator .journey-action:first-child{border-top:0;padding-top:2px}.operator .journey-route{display:grid;grid-template-columns:minmax(0,1fr) 35px minmax(0,1fr);gap:9px;align-items:center;margin:10px 0}.operator .journey-route>div{border:1px solid #c8d6e5;padding:12px;border-radius:7px;overflow-wrap:anywhere}.operator .journey-route .planned{border:2px dashed #769ac9}.operator .journey-route .arrow{text-align:center;border:0;padding:0;color:#315f9d;font-size:20px}.operator .journey-route small{display:block;color:#52657b;margin-top:3px}.operator .journey-warning{border-left:3px solid #b7791f;padding:8px 12px;margin:10px 0;color:#79541c;font-size:13px}.operator .journey .quiet{font-size:13px}.operator .journey-stage .scroll{max-width:100%}@media(max-width:720px){.operator .journey-stage{gap:9px;grid-template-columns:30px minmax(0,1fr)}.operator .journey-stage:before{left:15px}.operator .journey-card{padding:10px}.operator .journey-route{grid-template-columns:1fr}.operator .journey-route .arrow{transform:rotate(90deg)}}
@@ -107,7 +108,7 @@ def dependency_steps(prep):
                 if dependent:why+=' First prepare the required role or scope.'
         if choice=='RECREATE_WITHOUT_NEW_GRANTS':
             why+=' No new permissions are planned. Remediation may fail.'
-        elif choice=='APPROVE_DECLARED_REMEDIATION_ROLES' and kind=='create-role-assignment':
+        elif choice in (GRANT,PROPOSE) and kind=='create-role-assignment':
             title='New access for remediation'
             why='These permissions were not observed on the previous identity. Verify least privilege and obtain security approval before granting them.'
         def describe(ids):
