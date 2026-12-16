@@ -46,6 +46,10 @@ class AzureClient:
     def get_account(self):
         return self.run(['account', 'show'])
 
+    def tenant_hierarchy(self, tenant):
+        """Read visible hierarchy context without querying sibling governance."""
+        return self.hierarchy(tenant)
+
     def hierarchy(self, mg):
         return self.run(['account', 'management-group', 'show', '--name', mg, '--expand', '--recurse', '--no-register'])
 

@@ -6,6 +6,11 @@ from .report import e, table
 
 CSS='''<style>
 .operator .journey{margin:14px 0 22px}.operator .journey-stage{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;position:relative;padding:0 0 26px}.operator .journey-stage:not(:last-child):before{content:'';position:absolute;left:16px;top:31px;bottom:0;border-left:1px solid #bdcbd9}.operator .journey-stage .step-number{position:relative}.operator .journey-stage h4{font-size:17px;margin:4px 0 5px}.operator .journey-stage .why{color:#52657b;font-size:13px;margin:0 0 10px}.operator .journey-card{border:1px solid #dce3ec;border-radius:8px;padding:12px 14px;margin:8px 0;background:white;overflow-wrap:anywhere}.operator .journey-card h5{font-size:14px;margin:0 0 5px;color:#213247}.operator .journey-card p{font-size:13px;margin:3px 0 6px}.operator .journey-card .small{font-size:12px;color:#52657b}.operator .journey-card .action-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:650}.operator .journey-card .tag{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:#3e627d}.operator .journey-card .tag.create{color:#21578e}.operator .journey-card .tag.keep{color:#32604d}.operator .journey-card .tag.review{color:#9a651d}.operator .journey-card details{margin:6px 0}.operator .journey-card summary{font-size:12px}.operator .journey-card ul{margin:6px 0;padding-left:18px;font-size:13px}.operator .journey-card li{padding:3px 0}.operator .journey-action{border-top:1px solid #e8edf2;padding:8px 0}.operator .journey-action:first-child{border-top:0;padding-top:2px}.operator .journey-route{display:grid;grid-template-columns:minmax(0,1fr) 35px minmax(0,1fr);gap:9px;align-items:center;margin:10px 0}.operator .journey-route>div{border:1px solid #c8d6e5;padding:12px;border-radius:7px;overflow-wrap:anywhere}.operator .journey-route .planned{border:2px dashed #769ac9}.operator .journey-route .arrow{text-align:center;border:0;padding:0;color:#315f9d;font-size:20px}.operator .journey-route small{display:block;color:#52657b;margin-top:3px}.operator .journey-warning{border-left:3px solid #b7791f;padding:8px 12px;margin:10px 0;color:#79541c;font-size:13px}.operator .journey .quiet{font-size:13px}.operator .journey-stage .scroll{max-width:100%}@media(max-width:720px){.operator .journey-stage{gap:9px;grid-template-columns:30px minmax(0,1fr)}.operator .journey-stage:before{left:15px}.operator .journey-card{padding:10px}.operator .journey-route{grid-template-columns:1fr}.operator .journey-route .arrow{transform:rotate(90deg)}}
+.operator .dep-flow .journey-card{border-left:3px solid #4772aa;margin:0}
+.operator .dep-flow .journey-card+.journey-card{margin-top:24px;position:relative}
+.operator .dep-flow .journey-card+.journey-card:before{content:'↓';position:absolute;top:-25px;left:15px;color:#4772aa;font-size:17px}
+.operator .dep-object{padding:10px;background:#f5f8fc;margin:7px 0;font-size:13px;border-radius:6px}
+.operator .dep-flow summary{color:#245894;cursor:pointer}
 </style>'''
 
 POLICY_DEPS={'create-policyDefinitions','create-policySetDefinitions','create-policy-definition-version','create-initiative-version'}
@@ -28,9 +33,78 @@ def stage(n,title,why,body):return '<div class="journey-stage"><span class="step
 def op_table(ops):
     return table(['Step','Action','Object','Scope','Details','Depends on'],[(o['id'],o['action'],o['object'],o['scope'],o['detail'],', '.join(o['depends_on']) or '—') for o in ops])
 
+# Each operation appears once, including definitions shared by multiple assignments.
+PURPOSE={
+    'create-policyDefinitions': 'Make the rule available after the subscription leaves its current parent.',
+    'create-policySetDefinitions': 'Group the required rules so an assignment can apply them together.',
+    'create-policy-definition-version': 'Restore the rule history needed by version selectors.',
+    'create-initiative-version': 'Restore the initiative history before assigning a selected version.',
+    'create-policy-assignment': 'Apply the rule locally so coverage can continue after the move.',
+    'create-exemption': 'Keep the approved exception linked to the applicable assignment.',
+    'extend-role-assignable-scopes': 'Add this subscription to the shared role. Its permissions stay the same. This requires role owner approval and grants no access by itself.',
+    'create-role-definition': 'Make the custom permissions available for assignment on this subscription.',
+    'create-role-assignment': 'Give the intended principal access at the planned scope.',
+    'retire-role-assignment': 'Remove the old local grant only after its replacement is verified and approved.',
+}
+
+def dependency_steps(prep):
+    if not prep:
+        return '<p>No preparation changes in this plan. Check any unresolved items before moving.</p>'
+    levels={}
+    groups={}
+    users={o['id']:[] for o in prep}
+    if len(users)!=len(prep):
+        return '<p class="journey-warning">Duplicate steps prevent reliable ordering. Review the plan before proceeding.</p>'
+    # The validated plan is topologically sorted. Never imply a safe sequence
+    # for a blocked graph with a missing, cyclic or out-of-order reference.
+    for o in prep:
+        deps=o['depends_on']
+        if any(d not in levels for d in deps):
+            return '<p class="journey-warning">The preparation order could not be verified. Review the exact dependencies below.</p>'
+        level=1+max((levels[d] for d in deps),default=0)
+        levels[o['id']]=level
+        groups.setdefault(level,{}).setdefault(o['kind'],[]).append(o)
+        for d in deps:
+            users[d].append(o['id'])
+    refs={o['id']:str(i)+' · '+o['action']+' — '+o['object'] for i,o in enumerate(prep,1)}
+    def links(label,ids):
+        if not ids:return ''
+        return '<p class="small"><strong>'+label+'</strong></p><ul>'+''.join('<li>'+e(refs[d])+'</li>' for d in ids)+'</ul>'
+    def explain(o):
+        binding=o.get('principal_binding')
+        note=('The new managed identity comes from '+refs[binding]+'.') if binding in refs else ''
+        if o.get('condition_retained'): note+=' Keep the existing access condition.'
+        return ('<div class="dep-object"><strong>'+e(refs[o['id']])+'</strong><p>'+e(o['scope'])+'</p>'+
+                ('<p>'+e(note)+'</p>' if note else '')+
+                links('Requires',o['depends_on'])+links('Needed next by',users[o['id']])+'</div>')
+    objects={o['id']:o['object'] for o in prep}
+    parts=[]
+    for level in sorted(groups):
+        items=[]
+        for kind,batch in groups[level].items():
+            names=', '.join(o['object'] for o in batch[:2])
+            if len(batch)>2:names+=' and '+str(len(batch)-2)+' more'
+            detail=fold('Trace prerequisites and scope', ''.join(map(explain,batch)))
+            required=list(dict.fromkeys(d for o in batch for d in o['depends_on']))
+            if required:
+                first=', '.join(objects[d] for d in required[:2])
+                if len(required)>2:first+=' and '+str(len(required)-2)+' more'
+                detail='<p class="small"><strong>Depends on</strong> '+e(first)+'</p>'+detail
+            items.append(row(str(len(batch))+' ×',batch[0]['action'],PURPOSE.get(kind,'Review the proposed change and its scope.'),
+                             'review' if kind in ('extend-role-assignable-scopes','retire-role-assignment') else 'create',
+                             '<p class="small">'+e(names)+'</p>'+detail))
+        title='Start here' if level==1 else 'Next'
+        if len(groups[level])==1:
+            title={'create-policySetDefinitions':'Combine the rules','create-policy-assignment':'Apply the policy',
+                   'create-role-assignment':'Grant the required access','create-exemption':'Restore the exception',
+                   'retire-role-assignment':'Retire the replaced grant'}.get(next(iter(groups[level])),title)
+        parts.append(card('Step '+str(level)+' · '+title,''.join(items)))
+    return '<div class="dep-flow">'+''.join(parts)+'</div>'
+
 def render_journey(s):
     ops=s['operations']; changes=s.get('journey',[]);byid={o['id']:o for o in ops};sub=s['subscription_name'];h=s['hierarchy'];source=h['source_path'][-1] if h['source_path'] else s['source'];target=h['target_path'][-1] if h['target_path'] else s['target'];ready=s['status']=='READY_FOR_DRY_RUN';prep=[o for o in ops if o['phase']=='prepare'];move=[o for o in ops if o['phase']=='move'];post=[o for o in ops if o['phase']=='post-move']
-    out=CSS+'<h3>03 / How will we get there?</h3><p>Here is what we propose to do to move <strong>'+e(sub)+'</strong> without unnecessarily duplicating its governance. These are planned actions, not changes already made in Azure.</p><div class="journey">'
+    status='Ready for offline rehearsal only.' if ready else 'On hold. Review the outstanding checks in section 4.'
+    out=CSS+'<h3>03 / How will we get there?</h3><p><strong>'+e(status)+'</strong> The proposal moves '+e(sub)+' from '+e(source)+' to '+e(target)+'. No changes have been made in Azure.</p><div class="journey">'
     # Keep/reuse/inherit are explicitly no-write. Pair a reused destination assignment
     # with its source obligation so it is not shown as an additional independent action.
     keep=[x for x in changes if x['action']=='KEEP'];reuse=[x for x in changes if x['action']=='REUSE'];covered={x['replacement_id'] for x in reuse if x['replacement_id']};incoming=[x for x in changes if x['action']=='INHERIT' and x['object_id'].lower().rstrip('/') not in covered]
@@ -41,7 +115,7 @@ def render_journey(s):
         body+=card('Reuse matching destination governance',limited([row('Reuse',x['name'],'Already covered by '+(x['replacement_name'] or 'a matching assignment')+' at '+(x['replacement_scope'] or 'the destination')+'. No write.',detail=fold('Why this match was selected','<p>'+e(x['reason'])+'</p>')) for x in reuse]))
     if incoming:
         body+=card('Inherit additional destination governance',limited([row('Inherit',x['name'],'The assignment stays at '+x['scope']+' and applies to '+sub+' after the move. No write.',detail=fold('Planning evidence','<p>'+e(x['reason'])+'</p>')) for x in incoming]))
-    out+=stage(1,'Keep and inherit what is already available','No writes for retained, reused or newly inherited assignments; verify actual applicability during live preflight.',body)
+    out+=stage(1,'What stays in place?',str(len(keep))+' retained · '+str(len(reuse))+' covered by existing assignments · '+str(len(incoming))+' newly inherited. These need no write.',fold('Review existing and inherited coverage',body))
     # Link real dependency IDs to the policy assignment they serve. The exact
     # chronological order stays in the detailed plan; grouping is explanatory.
     def ancestors(op):
@@ -56,7 +130,7 @@ def render_journey(s):
         ids=ancestors(o);deps=[x for x in prep if x['id'] in ids and x.get('kind') in POLICY_DEPS];covered_deps.update(x['id'] for x in deps)
         n=Counter(x['action'] for x in deps);origin=next((x for x in changes if x.get('operation')==o['id']),None);scope=o['scope'].replace('Migrating subscription',sub,1);why=('This rule is currently assigned at '+origin['scope']+'. ' if origin else '')+'Create its replacement on '+scope+' so the rule remains applicable after the move.'
         if o.get('selector'):why+=' Keep its existing version selection ('+str(o['selector'])+').'
-        if o.get('identity_type') and str(o['identity_type']).lower()!='none':why+=' '+('Create its replacement system-assigned identity' if str(o['identity_type']).lower()=='systemassigned' else 'Preserve its planned managed identity configuration')+'; access is handled in the next step.'
+        if o.get('identity_type') and str(o['identity_type']).lower()!='none':why+=' '+('Create its replacement system-assigned identity' if str(o['identity_type']).lower()=='systemassigned' else 'Preserve its planned managed identity configuration')+'; see the access details for grants.'
         detail=''
         if deps:
             detail='<p class="small">Prepare first: '+e(', '.join(str(v)+' '+{'Create custom policy definition':'policy definition(s)','Create initiative':'initiative(s)','Restore policy version':'policy version(s)','Restore initiative version':'initiative version(s)'}.get(k,k.lower()) for k,v in n.items()))+'.</p>'+fold('See required definitions and versions',op_table(deps))
@@ -67,7 +141,7 @@ def render_journey(s):
     if other:body+=card('Other governance preparation',limited([row('Prepare',o['object'],o['action']+' at '+o['scope']+('. '+o['detail'] if o['detail'] else '')+'.','create') for o in other]))
     uncompiled=[x for x in changes if x['kind']=='policies' and x['action'] in ('RECREATE','REMAP','REPLACE') and not x.get('operation')]
     if uncompiled:body+=card('Still to be resolved',limited([row('Pending',x['name'],'A preservation strategy is proposed, but no linked assignment operation is available. See the remaining checks.','review') for x in uncompiled]))
-    out+=stage(2,'Prepare missing policy coverage','Create only the missing assignments and their verified dependencies inside the migrating subscription.',body)
+    policy_detail=body
     body='';roles=[o for o in prep if o.get('kind') in ROLE_KINDS];access={x['operation']:x for x in s['access_changes'] if x['operation']!='None — inheritance'};role_rows=[]
     for o in roles:
         ac=access.get(o['id']);binding=o.get('principal_binding');identity=byid.get(binding,{}).get('object') if binding else None
@@ -87,15 +161,18 @@ def render_journey(s):
     if inherited:body+=fold('Inherited administrative access (no write)',table(['Role','Assignment stays at','Applies to'],[(x['role'],x['assignment_scope_after'],x['pilot_coverage']) for x in inherited]))
     otherprep=[o for o in prep if o.get('kind') not in POLICY_DEPS|ROLE_KINDS|{'create-policy-assignment','create-exemption'}]
     if otherprep:body+=card('Additional preparation',limited([row('Prepare',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in otherprep]))
-    out+=stage(3,'Preserve permissions and identities','Existing role assignments are reused where possible. If needed, extend an existing custom role only to the pilot subscription. New grants remain scoped to the pilot.',body)
+    flow=dependency_steps(prep)
+    if uncompiled:flow+='<p class="journey-warning">'+str(len(uncompiled))+' policy changes still need a plan. See the policy details.</p>'
+    flow+=fold('Policy coverage and version details',policy_detail)+fold('Access, identities and approvals',body)
+    out+=stage(2,'What needs to happen first?',('The plan proposes '+str(len(prep))+' preparation changes. Follow the arrows to see which changes depend on earlier work.' if prep else 'Review coverage before changing the parent.'),flow)
     body='<div class="journey-route"><div><strong>'+e(source)+'</strong><small>Current parent</small></div><div class="arrow">→</div><div class="planned"><strong>'+e(target)+'</strong><small>Proposed parent</small></div></div><p>Change the parent of '+e(sub)+'. The subscription and its resources are not relocated to another region or recreated.</p>'
-    if move:body+=('<p class="quiet">'+str(len(move))+' candidate parent-change operation(s). All preparation dependencies must succeed.</p>'+fold('Exact move operation',op_table(move)))
+    if move:body+=('<p class="quiet">'+'All preparation dependencies must succeed before the parent changes.</p>'+fold('Exact move operation',op_table(move)))
     else:body+='<p class="journey-warning">No move operation compiled.</p>'
     body+='<p class="journey-warning">'+('Ready for offline rehearsal only. Global approval and live preflight are still required.' if ready else 'Do not move: unresolved checks or decisions remain. The candidate plan is not executable.')+'</p>'
-    out+=stage(4,'Move the subscription','Only after the preparation and safety gate have passed.',body)
+    out+=stage(3,'Move the subscription','Only after the preparation and safety gate have passed.',body)
     body='<ul class="checklist"><li>Confirm the new parent and that required policy and role assignments are present.</li><li>Verify actual permissions, policy compliance and workload health.</li><li>Align Terraform/GitOps with the new hierarchy before resuming automation.</li></ul>'
     if post:body+=card('Candidate post-move operations',limited([row('After move',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in post]))
-    out+=stage(5,'Verify the result','Compare the actual Azure state with the expected plan. Live checks are not performed by this read-only release.',body)
+    out+=stage(4,'Verify the result','Compare the actual Azure state with the expected plan. Live checks are not performed by this read-only release.',body)
     exceptions=[x for x in changes if x['action'] in ('ACCEPT_LOSS','NOT_APPLICABLE')]
     if exceptions:out+=card('Exceptions to preservation',limited([row('Exception',x['name'],x['reason'],'review') for x in exceptions]))
     out+='</div>'+fold('View all '+str(len(ops))+' exact candidate operations in execution order',op_table(ops))

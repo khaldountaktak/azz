@@ -138,8 +138,26 @@ def verified_recursive_topology(source, target, subscription_node, tenant, clien
         return False
     if expand_children:
         roots=list(dict.fromkeys([source,target]))
-        # If one branch contains the other, fetch it once. Do not automatically
-        # recurse the entire tenant merely because a move touches its root.
+        # Prefer one visible tree. Explicit roots and path-only profiles bypass this.
+        read_root=getattr(client,'tenant_hierarchy',None)
+        if read_root:
+            try:
+                tree=read_root(tenant)
+            except (AzureError,RuntimeError,NotImplementedError) as exc:
+                evidence['tenant_tree']={'status':'UNAVAILABLE','error_type':type(exc).__name__}
+                evidence['warnings'].append('Tenant tree unavailable. Showing verified paths and readable branches.')
+            else:
+                if norm(tree.get('id'))!=norm(MG+tenant):
+                    raise ValueError('Unexpected tenant tree root')
+                required=set(merged)
+                branch=merge_descendant_tree(merged,tree,tenant)
+                missing=required-{norm(n['id']) for n in branch}
+                evidence['tenant_tree']={'status':'PARTIAL_VISIBLE' if missing else 'VISIBLE_ONLY','nodes':len(branch)}
+                if not missing:
+                    roots=[]
+                else:
+                    evidence['warnings'].append('Tenant tree omitted verified nodes. Supplementing with branch reads.')
+        # Read overlapping fallback branches only once.
         roots=[r for r in roots if norm(r)!=norm(tenant)]
         roots=[r for r in roots if not any(norm(q)!=norm(r) and is_ancestor(MG+q,MG+r) for q in roots)]
         for mg in roots:
