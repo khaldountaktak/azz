@@ -334,14 +334,14 @@ class FocusedInventory(Inventory):
             read_evidence.append({'definition':d['id'],'version':v,'source':'UNAVAILABLE','failures':errors})
             raise ValueError('Selected version '+v+' unavailable: '+'; '.join(x['source']+': '+x['reason'] for x in errors))
 
-        def recover_declared_preview(d,key,selected,original_error):
-            # Some catalog endpoints omit preview versions even though the base
-            # ARM definition advertises them. Never invent a numeric candidate or
+        def recover_declared_version(d,key,selected,original_error):
+            # Some catalog endpoints omit historical versions even though the base
+            # ARM definition advertises them. Never invent a version or
             # use the corresponding stable rule. Fetch the explicitly named body.
-            if str(prop(d,'policyType')).lower()!='builtin' or not selected.endswith('-preview'):raise original_error
+            if str(prop(d,'policyType')).lower()!='builtin':raise original_error
             if not any(x in str(original_error) for x in ('No compatible version in catalog','Version catalog unavailable')):raise original_error
             versions=prop(d,'versions')
-            if not isinstance(versions,list):raise original_error
+            if not isinstance(versions,list) or any(not isinstance(item,str) or not VERSION.fullmatch(item) for item in versions):raise original_error
             declared=[v for v in versions if isinstance(v,str) and selector_matches(selected,v)]
             if not declared:raise original_error
             v=max(declared,key=version_key)
@@ -351,6 +351,15 @@ class FocusedInventory(Inventory):
             return v
 
         queue=[(prop(a,'policyDefinitionId'),a) for part in ('retained','lost','gained') for a in partition[part]]
+        # A PUT keeps the selector but cannot carry the source's read-only
+        # effective version. Resolve the proposed reference independently.
+        def projected(ref):
+            selector=prop(ref,'definitionVersion')
+            if isinstance(selector,str) and '*' in selector and prop(ref,'effectiveDefinitionVersion'):
+                did=prop(ref,'policyDefinitionId')
+                queue.append((did,{'policyDefinitionId':did,'definitionVersion':selector}))
+        for assignment in partition['lost']:
+            projected(assignment)
         while queue:
             did,ref=queue.pop(0);key=norm(did);token=(key,prop(ref,'definitionVersion'),prop(ref,'effectiveDefinitionVersion'),ref.get('_migration_analysis_member_version_error'))
             if token in seen:continue
@@ -370,7 +379,7 @@ class FocusedInventory(Inventory):
                         read_evidence.append({'definition':did,'selector':selected,'source':'VERSION_LIST_UNAVAILABLE','reason':str(exc)})
                     try:v,origin=analysis_version_number(ref,d)
                     except ValueError as exc:
-                        recover_declared_preview(d,key,selected,exc)
+                        recover_declared_version(d,key,selected,exc)
                         fetched+=1
                         v,origin=analysis_version_number(ref,d)
                 if origin!='CURRENT_CATALOG' and (v!=analysis_version_value(d) or origin=='LATEST_COMPATIBLE_DECLARED_EXACT_BODY' or (origin==NUMERIC_EFFECTIVE and prop(d,'version')!=v)):
@@ -396,7 +405,9 @@ class FocusedInventory(Inventory):
                         expanded_evidence.append({'definition':did,'status':'UNAVAILABLE','reason':str(exc) if isinstance(exc,ValueError) else type(exc).__name__})
                 resolved,origin=analysis_definition(ref,d)
                 if origin!='CURRENT_CATALOG':resolved_refs.append({'definition':did,'selector':prop(ref,'definitionVersion'),'effective_version_reported':prop(ref,'effectiveDefinitionVersion'),'selected_version':prop(resolved,'version'),'current_catalog_version':prop(d,'version'),'resolution':origin})
-                for member in prop(resolved,'policyDefinitions',[]) or []:queue.append((member.get('policyDefinitionId'),member))
+                for member in prop(resolved,'policyDefinitions',[]) or []:
+                    queue.append((member.get('policyDefinitionId'),member))
+                    if str(prop(d,'policyType')).lower()=='custom':projected(member)
             except Exception as exc:
                 failures.append({'definition':did,'selector':prop(ref,'definitionVersion'),'effective_version':prop(ref,'effectiveDefinitionVersion'),'reason':str(exc) if isinstance(exc,ValueError) else type(exc).__name__})
         for k,d in self.definitions.items():

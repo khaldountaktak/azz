@@ -45,6 +45,8 @@ def short_reason(g):
         return 'The effective version falls outside the requested range. Check the assignment or initiative member.'
     if 'missing exact built-in body' in low:
         return 'Azure reported a version, but its exact rule could not be verified. Check the version read in Evidence.'
+    if 'catalog unavailable for selector' in low or 'no compatible version in catalog' in low:
+        return 'The planner could not verify a published rule matching '+str(g.get('selector') or 'the requested version')+'.'
     if 'version' in low and ('catalog' in low or 'selector' in low or 'definition' in low or 'effective' in low):
         return 'The policy version needed for analysis is missing, ambiguous or does not match the collected version.'
     if 'override' in low:return 'The analyzer could not determine the policy effect after assignment overrides.'
@@ -86,7 +88,10 @@ def review_panel(s, detailed=False):
             if len(ordered)>len(shown):out+='<p class="quiet">'+e(len(ordered)-len(shown))+(' more assignments in the expandable breakdown below.' if detailed else ' more assignments in Review.')+'</p>'
             if detailed:
                 out+=disclosure('Exact reason and phase breakdown for every group',table(['Policy assignment','Origin','Reason','Selector','Reported effective version','Entries by phase','Sample members'],[(g['name'],g['origin'],g['reason'],g['selector'] or '—',g['effective_version'] or 'Not reported',', '.join(k+': '+str(v) for k,v in g['counts'].items()),', '.join(g['samples'])) for g in groups]))
-        out+='<p><strong>Next step:</strong> Run a fresh inventory with the version-aware collector. If still unresolved, inspect the exact reason below and the private scope-data/policy-version-analysis.json. Keep existing policies and their selectors unchanged.</p>'
+        if any('catalog' in g['reason'].lower() for g in groups):
+            out+='<p><strong>What to check next</strong></p><p>Open Evidence → Selected policy version collection. Look for the affected definition under version_read_evidence and unresolved. If Azure denied a read, request access to the version history. If the requested version is absent, ask the policy owner to verify the published versions. Keep the selector unchanged and replan once the evidence is available.</p>'
+        else:
+            out+='<p><strong>What to check next</strong></p><p>Open the breakdown and compare the affected rule, member parameters and version with the Azure assignment. Correct the missing or inconsistent evidence before collecting again.</p>'
         if not detailed:out+=jump('Issues & preflight','Inspect affected policies')
         out+='</div>'
     for r in other:

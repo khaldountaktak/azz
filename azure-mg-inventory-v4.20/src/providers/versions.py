@@ -36,14 +36,35 @@ def comparable(row):
         result['policyDefinitions']=[{k:v for k,v in m.items() if k not in READ_ONLY} for m in result['policyDefinitions']]
     return result
 
+def compare_version_bodies(base,row,prefix):
+    # ARM maintains these audit keys separately on the logical definition
+    # and version resources. Keep all author-supplied metadata significant.
+    def normalized(item):
+        body=comparable(item)
+        meta=body.get('metadata')
+        if isinstance(meta,dict):
+            body['metadata']={k:v for k,v in meta.items() if k not in
+                              ('createdBy','createdOn','updatedBy','updatedOn')}
+        for field in ('description','metadata','parameters','policyDefinitionGroups','externalEvaluationEnforcementSettings'):
+            if body.get(field) is None:body.pop(field,None)
+        for field in ('parameters','metadata'):
+            if body.get(field)=={}:body.pop(field)
+        return body
+    a,b=normalized(base),normalized(row)
+    changed=sorted(k for k in set(a)|set(b) if k not in a or k not in b or a[k]!=b[k])
+    if changed:
+        raise ValueError(prefix+'base definition and canonical version payload differ: '+base['id']+' (different fields: '+', '.join(changed)+')')
+
+
 def verified_single_version(d,selector=None,effective=None):
     e=d.get('_migration_version_evidence') or {}; rows=e.get('rows'); v=prop(d,'version')
     prefix='Version-selected custom definition needs verified version-preserving relocation: '
     if e.get('complete') is not True or not isinstance(rows,list) or len(rows)!=1 or not isinstance(v,str) or not STABLE_VERSION.fullmatch(v):
         raise ValueError(prefix+str(selector or v or d['id'])+'; complete singleton version evidence required (missing or multiple versions)')
     row=rows[0]; expected=norm(d['id']+'/versions/'+v)
-    if norm(row.get('id'))!=expected or prop(row,'version')!=v or comparable(d)!=comparable(row):
-        raise ValueError(prefix+'base definition and canonical version payload differ: '+d['id'])
+    if norm(row.get('id'))!=expected or prop(row,'version')!=v:
+        raise ValueError(prefix+'canonical version ID or version number differs: '+d['id'])
+    compare_version_bodies(d,row,prefix)
     available=prop(d,'versions')
     if available is not None and available!=[v]:raise ValueError(prefix+'base version catalog differs: '+d['id'])
     if not selector_matches(selector,v) or (effective and effective!=v):raise ValueError(prefix+'selector/effective version does not match '+v)
@@ -213,12 +234,12 @@ def analysis_version_number(reference, definition):
     # the projected selection from observed catalog, not proof of live evaluation.
     latest=max(versions,key=version_key)
     declared=prop(definition,'versions')
-    if selected.endswith('-preview') and isinstance(declared,list):
+    if isinstance(declared,list):
         newer=[v for v in declared if isinstance(v,str) and selector_matches(selected,v) and version_key(v)>version_key(latest)]
         if newer:
             candidate=max(newer,key=version_key)
             if (definition.get('_migration_analysis_declared_versions') or {}).get(selected)==candidate:return candidate,'LATEST_COMPATIBLE_DECLARED_EXACT_BODY'
-            raise ValueError('Version catalog unavailable for selector '+selected+' (newer explicitly declared preview not returned: '+candidate+')')
+            raise ValueError('Version catalog unavailable for selector '+selected+' (newer explicitly declared version not returned: '+candidate+')')
     return latest,'LATEST_COMPATIBLE_CATALOG'
 
 
@@ -340,8 +361,9 @@ def verified_relocation_catalog(d,selector=None,effective=None):
         values[v]=row
     versions=sorted(values,key=version_key)
     observed=prop(d,'versions')
-    if not isinstance(observed,list) or len(observed)!=len(values) or set(observed)!=set(values) or current!=versions[-1] or comparable(d)!=comparable(values[current]):
+    if not isinstance(observed,list) or len(observed)!=len(values) or set(observed)!=set(values) or current!=versions[-1]:
         raise ValueError(prefix+'base/latest body or declared version inventory does not match the complete catalog')
+    compare_version_bodies(d,values[current],prefix)
     compatible=[v for v in versions if selector_matches(selector,v)]
     if not compatible or (effective and effective!=compatible[-1]):raise ValueError(prefix+'effective version is not the selected version of the preserved catalog')
     return [(v,values[v]) for v in versions]

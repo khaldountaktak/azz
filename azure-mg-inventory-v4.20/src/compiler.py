@@ -190,6 +190,17 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
             props['notScopes']=projection['notScopes']
         elif any(not within(x,sub) and not norm(x).startswith('/subscriptions/') for x in prop(r,'notScopes',[]) or []): raise ValueError('Non-subscription exclusions require manual review')
         props['policyDefinitionId'],deps=clone_def(did,selector=props.get('definitionVersion'),effective=prop(r,'effectiveDefinitionVersion'))
+        if automatic and props.get('definitionVersion') and prop(r,'effectiveDefinitionVersion'):
+            from .providers.versions import analysis_version_number
+            try:
+                effective,_=analysis_version_number(r,defs[norm(did)])
+                projected,_=analysis_version_number(props,defs[norm(props['policyDefinitionId'])])
+            except ValueError:
+                # The exact phase screens report the unresolved rule.
+                pass
+            else:
+                if projected!=effective:
+                    raise ValueError('Version-preserving relocation would change effective version from '+effective+' to '+projected+' for '+props['definitionVersion'])
         if not automatic and norm(props['policyDefinitionId'])!=norm(did) and props.get('definitionVersion'): raise ValueError('Version-pinned custom definition needs manual version-preserving relocation')
         rid=sub+AUTH+'policyAssignments/'+newname(r['id']); body={'properties':props}
         if it=='systemassigned':

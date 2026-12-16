@@ -70,8 +70,34 @@ def issue_details(bundle, result):
         if ev.get('kind')=='policies' and norm(obj) in identities:
             ev['observed_identity_grants']=[{'assignment':r['id'],'scope':prop(r,'scope'),**role_info(r)} for r in identities[norm(obj)].get('observedRoleAssignments',[])]
         low=reason.lower(); parent=None
-        if 'version' in low and ('relocation' in low or 'version-pinned' in low):
+        if 'no observed current rbac grants for replacement policy identity' in low:
+            from .conflicts import expand
+            code='POLICY_IDENTITY_GRANTS';category='DEPENDENCY';stage='dependency-resolution'
+            rules,unknown=expand([objects[norm(obj)]],list(definitions.values())) if norm(obj) in objects else ([],[None])
+            declared={}
+            for rule in rules:
+                if rule.get('effect') not in ('modify','deployifnotexists'):continue
+                rule_details=rule.get('details')
+                ids=rule_details.get('roleDefinitionIds') if isinstance(rule_details,dict) else None
+                if isinstance(ids,list):
+                    for rid in ids:
+                        if isinstance(rid,str) and rid:
+                            rd=roles.get(norm(rid).rsplit('/',1)[-1],{})
+                            declared[rid]=prop(rd,'roleName') or rid
+            ev['declared_remediation_roles']=declared
+            ev['role_analysis_incomplete']=bool(unknown)
+            reason='No direct grant was observed for the current policy identity. '
+            if declared:reason+='Roles declared for remediation include '+', '.join(sorted(set(declared.values())))+'. '
+            if unknown:reason+='Some policy rules could not be resolved. '
+            reason+='No new access has been proposed.'
+            action='Check the current managed identity in Access control (IAM), including inherited grants and any external resource scopes. Verify that inventory can read role assignments. If remediation needs missing access, have the policy owner approve the minimum role and scope, then collect a new plan.'
+            impact='The replacement identity cannot be given verified equivalent access yet.'
+        elif 'version' in low and ('relocation' in low or 'version-pinned' in low):
             code='POLICY_VERSION_RELOCATION';category='UNSUPPORTED_STRATEGY';stage='dependency-resolution';action='Verify the effective initiative and member versions, the version selectors and destination-available definitions. Prepare a version-preserving relocation through an approved process, then collect a fresh plan. Never remove the selector to bypass this check.';impact='The policy assignment cannot be recreated with verified version behaviour; its identity and dependent grants may also be blocked.'
+            if 'different fields:' in low:
+                action='Compare the listed fields on the base definition and its matching version in Azure. Ask the definition owner to reconcile the published versions in source control, then collect again. Keep the original selector.'
+            if 'would change effective version' in low:
+                action='Compare both rule versions with the policy owner. The same selector would choose a different version on recreation. Resolve this difference before planning the move.'
         elif 'old policy identity must not be copied' in low:
             code='POLICY_IDENTITY_DEPENDENCY';category='DEPENDENCY';stage='dependency-resolution';action='Resolve the parent policy assignment and bind the observed grant to the new assignment principal; never copy the old system identity principal.';impact='The old grant is not a valid replacement for the new policy identity.'
             candidates=[i for i in identities.values() if norm(i['assignmentId']) in objects and partitions.get(norm(i['assignmentId']))==('policies','lost') and str(i['identity'].get('type','')).lower()=='systemassigned' and norm(i['identity'].get('principalId'))==norm(ev.get('principal_id')) and ev.get('principal_id')]
@@ -88,6 +114,8 @@ def issue_details(bundle, result):
                 if c['key'] in message:ev={**describe(c['object']),'candidate':c};obj=c['object'];break
         elif 'unresolved policy expressions in exact' in low:
             code='POLICY_ANALYSIS_INCOMPLETE';category='ANALYSIS_LIMIT';stage='preparation' if 'exact preparation' in low else 'destination';ev={'unknown_expressions':unknown_rows(stage)};action='Inspect each named assignment/member and the unresolved expression. Establish actual rule and version applicability, especially newly inherited or recreated rules. This is not a detected conflict; the analyzer cannot establish safety. Unchanged baseline expressions are identified but still require evidence for new interactions.';impact='Static screening is incomplete in this phase; no absence-of-conflict guarantee.'
+            if any('catalog' in str(x.get('reason','')).lower() for x in ev['unknown_expressions']):
+                action='Check the listed definition versions in Azure against the requested selector. In Evidence, open Selected policy version collection and check failed list or exact-version reads. Restore read access if denied. If no version matches, ask the policy owner to verify the published history before replanning.'
         elif 'conflict candidate' in low:
             code='POLICY_CONFLICT_CANDIDATE';category='CONFLICT_CANDIDATE';stage='preparation' if 'exact preparation' in low else 'destination';ev={'findings':[f for f in result.get('conflicts',{}).get(stage,{}).get('findings',[]) if f['id'] in message]};action='Review the actual rules, guard conditions, effective versions and exclusions with the governance owner. Establish compatible governance; do not silently disable a policy.';impact='The supported static checks detected potentially incompatible requirements.'
         elif 'future role availability' in low or 'role unavailable' in low or 'broad custom role is unavailable' in low:
