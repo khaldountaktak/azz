@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "max_snapshot_age_hours": 24,
+  "max_fresh_age_minutes": 60,
+  "allow_explicit_policy_loss": false,
+  "allow_privileged_grant_decisions": true,
+  "allow_admin_access_decisions": true,
+  "allow_custom_policy_cloning": true,
+  "allow_custom_role_cloning": true,
+  "allow_retained_role_replacement_decisions": true,
+  "allow_cross_id_policy_reuse": true,
+  "allow_equivalent_role_reuse": true,
+  "allow_equivalent_definition_remap": true,
+  "allowed_target_management_groups": [],
+  "review_each_access_change": false,
+  "discover_branch_children": true
+}

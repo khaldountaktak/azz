@@ -1,0 +1,45 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+snapshots/
+inventory/
+reports/
+hierarchy.json
+*.tfstate*
+*.tfvars
+*.pem
+*.key
+config/local*
+
+# Local planning artifacts
+migration-decisions*.json
+migration-plan*.json
+policy-conflicts*.json
+execution-plan*.json
+operation-approval*.json
+expected-state*.json
+
+# Automatic plan artifacts
+saved-plan*.json
+
+# Local inputs and decision evidence (may contain confidential tenant information)
+migration-resolutions*.json
+migration-profile*.json
+
+initial-plan*.json
+dry-run-result*.json
+demo-results*.json
+
+# Private logs and diagnostic evidence
+collection-log.json
+blocker-details.json
+planning-log.txt
+
+policy-version-analysis.json
+
+# Private reusable request and operator plan
+migration-request*.json
+migration-runbook*.md
+operator-plan*.json
