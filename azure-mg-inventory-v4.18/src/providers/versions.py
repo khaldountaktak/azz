@@ -1,0 +1,241 @@
+"""Conservative single-version relocation from complete ARM version evidence.
+The clone retains the selector and version, but future updates require GitOps sync.
+"""
+import re
+from ..inventory import prop
+from ..focused import norm
+
+STABLE_VERSION=re.compile(r'\d+\.\d+\.\d+\Z')
+VERSION=re.compile(r'(\d+)\.(\d+)\.(\d+)(-preview)?\Z')
+SELECTOR=re.compile(r'(\d+)\.(\d+|\*)\.(\d+|\*)(-preview)?\Z')
+
+def version_key(version):
+    m=VERSION.fullmatch(version)
+    if not m:raise ValueError('Unsupported version: '+str(version))
+    return tuple(map(int,m.groups()[:3]))
+
+FIELDS={'displayName','description','metadata','parameters','mode','policyRule','policyDefinitions','policyDefinitionGroups','policyType','version','externalEvaluationEnforcementSettings'}
+READ_ONLY={'versions','effectiveDefinitionVersion','latestDefinitionVersion'}
+
+def selector_matches(selector,version):
+    if selector is None or selector=='':return True
+    if not isinstance(selector,str) or not isinstance(version,str) or not VERSION.fullmatch(version):return False
+    m=SELECTOR.fullmatch(selector)
+    if not m or (m[2]=='*' and m[3]!='*'):return False
+    v=VERSION.fullmatch(version)
+    # Preview is an explicit channel, not an ordinary numeric patch.
+    return m[4]==v[4] and all(x=='*' or x==y for x,y in zip(m.groups()[:3],v.groups()[:3]))
+
+def comparable(row):
+    p=row.get('properties')
+    if not isinstance(p,dict):raise ValueError('Canonical ARM properties unavailable')
+    if set(p)-FIELDS-READ_ONLY:raise ValueError('Unsupported versioned definition properties: '+', '.join(sorted(set(p)-FIELDS-READ_ONLY)))
+    # Effective/latest member versions are read-only evidence, never sent in PUT.
+    result={k:v for k,v in p.items() if k in FIELDS}
+    if 'policyDefinitions' in result:
+        result['policyDefinitions']=[{k:v for k,v in m.items() if k not in READ_ONLY} for m in result['policyDefinitions']]
+    return result
+
+def verified_single_version(d,selector=None,effective=None):
+    e=d.get('_migration_version_evidence') or {}; rows=e.get('rows'); v=prop(d,'version')
+    prefix='Version-selected custom definition needs verified version-preserving relocation: '
+    if e.get('complete') is not True or not isinstance(rows,list) or len(rows)!=1 or not isinstance(v,str) or not STABLE_VERSION.fullmatch(v):
+        raise ValueError(prefix+str(selector or v or d['id'])+'; complete singleton version evidence required (missing or multiple versions)')
+    row=rows[0]; expected=norm(d['id']+'/versions/'+v)
+    if norm(row.get('id'))!=expected or prop(row,'version')!=v or comparable(d)!=comparable(row):
+        raise ValueError(prefix+'base definition and canonical version payload differ: '+d['id'])
+    available=prop(d,'versions')
+    if available is not None and available!=[v]:raise ValueError(prefix+'base version catalog differs: '+d['id'])
+    if not selector_matches(selector,v) or (effective and effective!=v):raise ValueError(prefix+'selector/effective version does not match '+v)
+    return v
+
+# Analysis is deliberately independent of relocation. We can analyze an older
+# built-in version without copying it or changing its assignment selector.
+def analysis_version_value(row):
+    """Interpret a numeric built-in preview version only with explicit metadata.
+    Raw API payloads remain intact in the snapshot. No inference from display names.
+    """
+    if not isinstance(row,dict):return None
+    version=prop(row,'version');metadata=prop(row,'metadata',{}) or {}
+    if isinstance(version,str) and STABLE_VERSION.fullmatch(version) and str(prop(row,'policyType')).lower()=='builtin' and isinstance(metadata,dict) and metadata.get('preview') is True:
+        return version+'-preview'
+    return version
+
+
+def reported_version_candidate(selector,effective):
+    if not isinstance(effective,str) or not VERSION.fullmatch(effective):raise ValueError('Unsupported reported effective version: '+repr(effective))
+    if selector_matches(selector,effective):return effective
+    # Some effective reports can be numeric even for preview. The exact
+    # candidate is usable only if the body independently proves preview.
+    if isinstance(selector,str) and selector.endswith('-preview') and STABLE_VERSION.fullmatch(effective) and selector_matches(selector,effective+'-preview'):
+        return effective+'-preview'
+    raise ValueError('Reported effective version inconsistent with selector: '+repr(effective)+' / '+repr(selector))
+
+
+def analysis_body(row):
+    import copy
+    version=analysis_version_value(row)
+    if version==prop(row,'version'):return row
+    result=copy.deepcopy(row)
+    if 'version' in result:result['version']=version
+    else:result['properties']['version']=version
+    return result
+
+def analysis_version_number(reference, definition):
+    selected=prop(reference,'definitionVersion'); effective=prop(reference,'effectiveDefinitionVersion'); current=analysis_version_value(definition)
+    if not selected and not effective:return current,'CURRENT_CATALOG'
+    if selected and (not isinstance(selected,str) or not SELECTOR.fullmatch(selected) or (SELECTOR.fullmatch(selected)[2]=='*' and SELECTOR.fullmatch(selected)[3]!='*')):
+        raise ValueError('Unsupported policy version selector: '+repr(selected))
+    if effective:
+        candidate=reported_version_candidate(selected,effective)
+        return candidate,'REPORTED_EFFECTIVE' if candidate==effective else 'REPORTED_NUMERIC_EFFECTIVE_PREVIEW_BODY_REQUIRED'
+    if VERSION.fullmatch(selected):return selected,'EXACT_SELECTOR'
+    if selector_matches(selected,current):
+        available=prop(definition,'versions')
+        # A current body that matches a wildcard is sufficient only if its
+        # reported version inventory does not show a newer compatible version.
+        newer=any(isinstance(v,str) and VERSION.fullmatch(v) and selector_matches(selected,v) and version_key(v)>version_key(current) for v in available) if isinstance(available,list) else False
+        if not newer:return current,'CATALOG_MATCHES_SELECTOR'
+    evidence=definition.get('_migration_analysis_catalog') or definition.get('_migration_version_evidence') or {}
+    if evidence.get('complete') is not True:raise ValueError('Version catalog unavailable for selector '+selected+' (current '+str(current)+')')
+    rows=evidence.get('rows');versions={}
+    if not isinstance(rows,list):raise ValueError('Version catalog unavailable for selector '+selected)
+    for row in rows:
+        version=analysis_version_value(row);validate_version_payload(definition,row,version,require_body=False)
+        if selector_matches(selected,version):
+            if version in versions and versions[version]!=row:raise ValueError('Conflicting duplicate catalog bodies for selector '+selected+' version '+version)
+            versions[version]=row
+    if not versions:
+        observed=sorted({str(analysis_version_value(row)) for row in rows})
+        raise ValueError('No compatible version in catalog for selector '+selected+'; observed versions: '+(', '.join(observed[:12]) or '(none)')+(' ...' if len(observed)>12 else ''))
+    # Azure wildcard selectors auto-ingest minor and/or patch updates. This is
+    # the projected selection from observed catalog, not proof of live evaluation.
+    return max(versions,key=version_key),'LATEST_COMPATIBLE_CATALOG'
+
+
+def validate_version_payload(definition,row,version,require_body=True):
+    if not isinstance(version,str) or not VERSION.fullmatch(version) or not isinstance(row,dict):raise ValueError('Unsupported or invalid version catalog entry')
+    expected=norm(definition['id']+'/versions/'+version); actual=norm(row.get('id'))
+    # Some built-in API responses include a subscription prefix. Only allow
+    # that documented representation for a globally identified built-in.
+    # Documented GET route uses numeric version path; a built-in preview
+    # payload may explicitly report the preview suffix while its ID is numeric.
+    # Never infer the preview channel from a stable payload.
+    expected_ids={expected}
+    if version.endswith('-preview') and str(prop(definition,'policyType')).lower()=='builtin' and str(prop(row,'policyType')).lower()=='builtin' and analysis_version_value(row)==version:
+        expected_ids.add(expected.removesuffix('-preview'))
+    if actual not in expected_ids:
+        builtin_prefix=re.fullmatch(r'/subscriptions/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(/providers/microsoft\.authorization/.*)',actual)
+        if not (builtin_prefix and expected.startswith('/providers/microsoft.authorization/') and str(prop(definition,'policyType')).lower()=='builtin' and str(prop(row,'policyType')).lower()=='builtin' and builtin_prefix[1] in expected_ids):raise ValueError('Version response ID mismatch: '+actual+' expected '+expected)
+    if prop(definition,'policyType') and prop(row,'policyType') and str(prop(definition,'policyType')).lower()!=str(prop(row,'policyType')).lower():raise ValueError('Version payload policy type differs from base definition')
+    if analysis_version_value(row)!=version:raise ValueError('Version payload number or preview channel mismatch: '+version)
+    if require_body:
+        if '/policysetdefinitions/' in norm(definition['id']):
+            if not isinstance(prop(row,'policyDefinitions'),list):raise ValueError('Selected initiative version body unavailable: '+version)
+        elif not isinstance(prop(row,'policyRule'),dict) or not isinstance(prop(row,'policyRule').get('then'),dict):raise ValueError('Selected policy version body unavailable: '+version)
+    return row
+
+
+def analysis_definition(reference,definition):
+    version,origin=analysis_version_number(reference,definition)
+    if origin=='CURRENT_CATALOG' or version==analysis_version_value(definition):
+        return analysis_body(analysis_member_overlay(definition)),origin
+    rows=definition.get('_migration_analysis_versions',{})
+    row=rows.get(version)
+    if not row:
+        raise ValueError('Selected version body unavailable: selector='+str(prop(reference,'definitionVersion'))+' effective='+str(prop(reference,'effectiveDefinitionVersion'))+' required='+str(version)+' catalog='+str(prop(definition,'version')))
+    validate_version_payload(definition,row,version)
+    # Keep logical definition ID for policy comparisons; version body and its
+    # original ID stay in private evidence, never sent to compiler as a clone.
+    return {**analysis_body(row),'id':definition['id']},origin
+
+
+def analysis_member_overlay(definition):
+    """Use independently observed member effective versions only for analysis."""
+    evidence=definition.get('_migration_analysis_effective_members') or {}
+    if not evidence:return definition
+    import copy
+    result=copy.deepcopy(definition)
+    for member in prop(result,'policyDefinitions',[]) or []:
+        effective=evidence.get(member.get('policyDefinitionReferenceId'))
+        if effective and not member.get('effectiveDefinitionVersion'):
+            reported_version_candidate(member.get('definitionVersion'),effective)
+            member['effectiveDefinitionVersion']=effective
+    return result
+
+
+def verified_member_versions(base,expanded):
+    """Accept only effective member evidence on the same definition/body/version.
+    Other structural changes are not silently substituted into the baseline.
+    """
+    if norm(base.get('id'))!=norm(expanded.get('id')) or prop(base,'version')!=prop(expanded,'version') or not prop(base,'version'):
+        raise ValueError('Expanded initiative identity or version differs from catalog')
+    if str(prop(base,'policyType')).lower()!='builtin' or str(prop(expanded,'policyType')).lower()!='builtin':raise ValueError('Only built-in analysis evidence is supported here')
+    old=prop(base,'policyDefinitions',[]) or [];new=prop(expanded,'policyDefinitions',[]) or []
+    def index(rows):
+        out={m.get('policyDefinitionReferenceId'):m for m in rows}
+        if None in out or len(out)!=len(rows):raise ValueError('Missing or duplicate member reference ID')
+        return out
+    x,y=index(old),index(new)
+    def semantic(m):return {k:v for k,v in m.items() if k not in READ_ONLY}
+    if set(x)!=set(y) or any(semantic(x[k])!=semantic(y[k]) for k in x):raise ValueError('Expanded initiative member configuration differs from catalog')
+    # Compare relevant initiative parameter contract too.
+    if (prop(base,'parameters',{}) or {})!=(prop(expanded,'parameters',{}) or {}):raise ValueError('Expanded initiative parameters differ from catalog')
+    result={}
+    for k,m in x.items():
+        v=y[k].get('effectiveDefinitionVersion')
+        if v:
+            reported_version_candidate(m.get('definitionVersion'),v)
+            if m.get('effectiveDefinitionVersion') and m['effectiveDefinitionVersion']!=v:raise ValueError('Inconsistent expanded effective version for member '+k)
+            result[k]=v
+    return result
+
+
+def verified_relocation_catalog(d,selector=None,effective=None):
+    """Complete stable custom history, including canonical base/body evidence.
+
+    This is a conservative compilation contract, not live API support proof.
+    Preview custom histories, mixed/ambiguous catalogs, more than four versions,
+    and effective-version drift are intentionally not migrated by this strategy.
+    """
+    ev=d.get('_migration_version_evidence') or {};rows=ev.get('rows');current=prop(d,'version')
+    if ev.get('complete') is not True or not isinstance(rows,list) or not rows:
+        return [(verified_single_version(d,selector,effective),d)]
+    if any((prop(x,'metadata',{}) or {}).get('preview') is True for x in [d]+rows if isinstance(x,dict) and isinstance(prop(x,'metadata',{}),dict)):raise ValueError('Custom preview version relocation requires separate live evidence; no stable substitution')
+    if len(rows)==1:return [(verified_single_version(d,selector,effective),d)]
+    prefix='Version-selected custom definition needs verified version-preserving relocation (multiple versions): '
+    if str(prop(d,'policyType')).lower()!='custom' or len(rows)>4 or not isinstance(current,str) or not STABLE_VERSION.fullmatch(current):raise ValueError(prefix+'only complete stable custom catalogs of up to four versions supported')
+    values={}
+    for row in rows:
+        v=prop(row,'version')
+        if not isinstance(v,str) or not STABLE_VERSION.fullmatch(v) or v in values:raise ValueError(prefix+'invalid, preview or duplicate version')
+        validate_version_payload(d,row,v);comparable(row)
+        if str(prop(row,'policyType')).lower()!='custom' or prop(row,'externalEvaluationEnforcementSettings'):raise ValueError(prefix+'unsupported policy type or external evaluation settings')
+        values[v]=row
+    versions=sorted(values,key=version_key)
+    observed=prop(d,'versions')
+    if not isinstance(observed,list) or len(observed)!=len(values) or set(observed)!=set(values) or current!=versions[-1] or comparable(d)!=comparable(values[current]):
+        raise ValueError(prefix+'base/latest body or declared version inventory does not match the complete catalog')
+    compatible=[v for v in versions if selector_matches(selector,v)]
+    if not compatible or (effective and effective!=compatible[-1]):raise ValueError(prefix+'effective version is not the selected version of the preserved catalog')
+    return [(v,values[v]) for v in versions]
+
+
+def with_planned_version(base, version_row):
+    """Return a logical base plus its exact planned version bodies.
+    Creation order is ascending; this helper models the declared catalog.
+    """
+    import copy
+    version=prop(version_row,'version');rid=base['id']
+    if not isinstance(version,str) or not STABLE_VERSION.fullmatch(version):raise ValueError('Invalid planned stable version')
+    previous=prop(base,'version')
+    if not previous or not STABLE_VERSION.fullmatch(previous) or version_key(version)<=version_key(previous):raise ValueError('Version creation order must be ascending')
+    rows=copy.deepcopy(base.get('_migration_analysis_versions') or {})
+    if not rows:
+        rows[previous]={'id':rid+'/versions/'+previous,'properties':copy.deepcopy(base['properties'])}
+    rows[version]=copy.deepcopy(version_row)
+    result={'id':rid,'properties':copy.deepcopy(version_row['properties'])}
+    result['properties']['versions']=sorted(rows,key=version_key)
+    result['_migration_analysis_versions']=rows
+    result['_migration_analysis_catalog']={'complete':True,'rows':[rows[v] for v in sorted(rows,key=version_key)]}
+    return result

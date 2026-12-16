@@ -1,0 +1,1183 @@
+{
+  "fictional": true,
+  "tenant": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+  "subscription": "cb7d3d35-80e6-541e-9768-19adb0079232",
+  "source": "example-workload-source",
+  "target": "example-workload-target",
+  "topology_root": "example-alz",
+  "hierarchy": {
+    "id": "/providers/Microsoft.Management/managementGroups/example-alz",
+    "name": "example-alz",
+    "displayName": "Example Azure Landing Zone",
+    "type": "Microsoft.Management/managementGroups",
+    "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+    "children": [
+      {
+        "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+        "name": "example-landing-zones",
+        "displayName": "Landing Zones",
+        "type": "Microsoft.Management/managementGroups",
+        "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+        "children": [
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+            "name": "example-workload-source",
+            "displayName": "Workload Source",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": [
+              {
+                "id": "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef",
+                "name": "defd887e-0f7d-545c-b554-f772d556a1ef",
+                "displayName": "Sibling 1",
+                "type": "/subscriptions",
+                "children": null
+              },
+              {
+                "id": "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1",
+                "name": "5a307546-3d6e-56fa-8e2a-296c5f82c1b1",
+                "displayName": "Sibling 2",
+                "type": "/subscriptions",
+                "children": null
+              },
+              {
+                "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232",
+                "name": "cb7d3d35-80e6-541e-9768-19adb0079232",
+                "displayName": "Pilot 3",
+                "type": "/subscriptions",
+                "children": null
+              }
+            ]
+          },
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+            "name": "example-workload-target",
+            "displayName": "Workload Destination",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": [
+              {
+                "id": "/providers/Microsoft.Management/managementGroups/example-destination-emea",
+                "name": "example-destination-emea",
+                "displayName": "EMEA",
+                "type": "Microsoft.Management/managementGroups",
+                "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+                "children": [
+                  {
+                    "id": "/providers/Microsoft.Management/managementGroups/example-destination-lab",
+                    "name": "example-destination-lab",
+                    "displayName": "LAB",
+                    "type": "Microsoft.Management/managementGroups",
+                    "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+                    "children": [
+                      {
+                        "id": "/subscriptions/cdc6492d-4b58-53dd-8027-3e907b7817b0",
+                        "name": "cdc6492d-4b58-53dd-8027-3e907b7817b0",
+                        "displayName": "Existing destination workload",
+                        "type": "/subscriptions",
+                        "children": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-other-workloads",
+            "name": "example-other-workloads",
+            "displayName": "Other workloads",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "/providers/Microsoft.Management/managementGroups/example-platform",
+        "name": "example-platform",
+        "displayName": "Platform",
+        "type": "Microsoft.Management/managementGroups",
+        "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+        "children": [
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-connectivity",
+            "name": "example-connectivity",
+            "displayName": "Connectivity",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": []
+          },
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-identity",
+            "name": "example-identity",
+            "displayName": "Identity",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": []
+          },
+          {
+            "id": "/providers/Microsoft.Management/managementGroups/example-management",
+            "name": "example-management",
+            "displayName": "Management",
+            "type": "Microsoft.Management/managementGroups",
+            "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "/providers/Microsoft.Management/managementGroups/example-sandbox",
+        "name": "example-sandbox",
+        "displayName": "Sandbox",
+        "type": "Microsoft.Management/managementGroups",
+        "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64",
+        "children": []
+      }
+    ]
+  },
+  "source_policies": [
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64/providers/Microsoft.Authorization/policyAssignments/tenant-audit-1",
+      "name": "tenant-audit-1",
+      "displayName": "tenant-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64/providers/Microsoft.Authorization/policyAssignments/tenant-audit-2",
+      "name": "tenant-audit-2",
+      "displayName": "tenant-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-1",
+      "name": "alz-audit-1",
+      "displayName": "alz-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-2",
+      "name": "alz-audit-2",
+      "displayName": "alz-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-3",
+      "name": "alz-audit-3",
+      "displayName": "alz-audit-3",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-4",
+      "name": "alz-audit-4",
+      "displayName": "alz-audit-4",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-5",
+      "name": "alz-audit-5",
+      "displayName": "alz-audit-5",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-6",
+      "name": "alz-audit-6",
+      "displayName": "alz-audit-6",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-7",
+      "name": "alz-audit-7",
+      "displayName": "alz-audit-7",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-8",
+      "name": "alz-audit-8",
+      "displayName": "alz-audit-8",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-9",
+      "name": "alz-audit-9",
+      "displayName": "alz-audit-9",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-10",
+      "name": "alz-audit-10",
+      "displayName": "alz-audit-10",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-1",
+      "name": "workloads-audit-1",
+      "displayName": "workloads-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-2",
+      "name": "workloads-audit-2",
+      "displayName": "workloads-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-3",
+      "name": "workloads-audit-3",
+      "displayName": "workloads-audit-3",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-4",
+      "name": "workloads-audit-4",
+      "displayName": "workloads-audit-4",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-5",
+      "name": "workloads-audit-5",
+      "displayName": "workloads-audit-5",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-6",
+      "name": "workloads-audit-6",
+      "displayName": "workloads-audit-6",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-7",
+      "name": "workloads-audit-7",
+      "displayName": "workloads-audit-7",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/providers/Microsoft.Authorization/policyAssignments/local-audit",
+      "name": "local-audit",
+      "displayName": "local-audit",
+      "scope": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/allowed-locations",
+      "name": "allowed-locations",
+      "displayName": "allowed-locations",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/7502a264-df66-5e8d-8bd3-c722887b5377",
+      "enforcementMode": "Default",
+      "notScopes": [
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-network",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-security",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-networkwatcher",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-0",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-1",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-2",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-0",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-1",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-2",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-3"
+      ],
+      "parameters": {
+        "allowed": {
+          "value": [
+            "francecentral"
+          ]
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/allowed-resource-types",
+      "name": "allowed-resource-types",
+      "displayName": "allowed-resource-types",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/f95e30a3-d111-591b-af1e-9cb6e26bffb0",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/vault-rbac-only",
+      "name": "vault-rbac-only",
+      "displayName": "vault-rbac-only",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/cef31263-9e29-5edb-8396-ab0cca5b16e4",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/vault-deletion-protection",
+      "name": "vault-deletion-protection",
+      "displayName": "vault-deletion-protection",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/c460dfb2-6871-555c-a716-28bf1f7798d4",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/servicebus-disable-local-auth",
+      "name": "servicebus-disable-local-auth",
+      "displayName": "servicebus-disable-local-auth",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/7f1f25bc-9de3-5a0c-baaf-8b75ce89f2c2",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/function-network",
+      "name": "function-network",
+      "displayName": "function-network",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/0a6a5701-e609-5cd6-986f-1f03bac02ed6",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyAssignments/deploy-resource-locks",
+      "name": "deploy-resource-locks",
+      "displayName": "deploy-resource-locks",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policySetDefinitions/example-resource-locks",
+      "enforcementMode": "Default",
+      "notScopes": [
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-network",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-security",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-networkwatcher",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-0",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-1",
+        "/subscriptions/defd887e-0f7d-545c-b554-f772d556a1ef/resourceGroups/example-excluded-2",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-0",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-1",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-2",
+        "/subscriptions/5a307546-3d6e-56fa-8e2a-296c5f82c1b1/resourceGroups/example-excluded-3"
+      ],
+      "parameters": {
+        "effect": {
+          "value": "DeployIfNotExists"
+        }
+      },
+      "identity": {
+        "type": "SystemAssigned",
+        "principalId": "227d7115-d3af-5781-bdcf-27cdbaa58dc1",
+        "tenantId": "1732d9ad-c788-5525-bf0f-e773492bdf64"
+      },
+      "location": "francecentral"
+    }
+  ],
+  "target_policies": [
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64/providers/Microsoft.Authorization/policyAssignments/tenant-audit-1",
+      "name": "tenant-audit-1",
+      "displayName": "tenant-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64/providers/Microsoft.Authorization/policyAssignments/tenant-audit-2",
+      "name": "tenant-audit-2",
+      "displayName": "tenant-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/1732d9ad-c788-5525-bf0f-e773492bdf64",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-1",
+      "name": "alz-audit-1",
+      "displayName": "alz-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-2",
+      "name": "alz-audit-2",
+      "displayName": "alz-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-3",
+      "name": "alz-audit-3",
+      "displayName": "alz-audit-3",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-4",
+      "name": "alz-audit-4",
+      "displayName": "alz-audit-4",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-5",
+      "name": "alz-audit-5",
+      "displayName": "alz-audit-5",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-6",
+      "name": "alz-audit-6",
+      "displayName": "alz-audit-6",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-7",
+      "name": "alz-audit-7",
+      "displayName": "alz-audit-7",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-8",
+      "name": "alz-audit-8",
+      "displayName": "alz-audit-8",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-9",
+      "name": "alz-audit-9",
+      "displayName": "alz-audit-9",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/policyAssignments/alz-audit-10",
+      "name": "alz-audit-10",
+      "displayName": "alz-audit-10",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-1",
+      "name": "workloads-audit-1",
+      "displayName": "workloads-audit-1",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-2",
+      "name": "workloads-audit-2",
+      "displayName": "workloads-audit-2",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-3",
+      "name": "workloads-audit-3",
+      "displayName": "workloads-audit-3",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-4",
+      "name": "workloads-audit-4",
+      "displayName": "workloads-audit-4",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-5",
+      "name": "workloads-audit-5",
+      "displayName": "workloads-audit-5",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-6",
+      "name": "workloads-audit-6",
+      "displayName": "workloads-audit-6",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-landing-zones/providers/Microsoft.Authorization/policyAssignments/workloads-audit-7",
+      "name": "workloads-audit-7",
+      "displayName": "workloads-audit-7",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-landing-zones",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-target/providers/Microsoft.Authorization/policyAssignments/destination-locations",
+      "name": "destination-locations",
+      "displayName": "destination-locations",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/7502a264-df66-5e8d-8bd3-c722887b5377",
+      "enforcementMode": "Default",
+      "notScopes": [
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-network",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-security",
+        "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-networkwatcher"
+      ],
+      "parameters": {
+        "allowed": {
+          "value": [
+            "francecentral"
+          ]
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-target/providers/Microsoft.Authorization/policyAssignments/destination-vault-rbac",
+      "name": "destination-vault-rbac",
+      "displayName": "destination-vault-rbac",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/cef31263-9e29-5edb-8396-ab0cca5b16e4",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-target/providers/Microsoft.Authorization/policyAssignments/destination-vault-deletion-protection",
+      "name": "destination-vault-deletion-protection",
+      "displayName": "destination-vault-deletion-protection",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/c460dfb2-6871-555c-a716-28bf1f7798d4",
+      "enforcementMode": "Default"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-target/providers/Microsoft.Authorization/policyAssignments/destination-extra-audit",
+      "name": "destination-extra-audit",
+      "displayName": "destination-extra-audit",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+      "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "enforcementMode": "Default"
+    }
+  ],
+  "definitions": [
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/bd9518cb-6e5a-5366-83b0-f9840c01987f",
+      "properties": {
+        "displayName": "fictional-common-audit",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "tags[example]",
+            "exists": "false"
+          },
+          "then": {
+            "effect": "audit"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/7502a264-df66-5e8d-8bd3-c722887b5377",
+      "properties": {
+        "displayName": "fictional-allowed-locations",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "location",
+            "notIn": "[parameters('allowed')]"
+          },
+          "then": {
+            "effect": "deny"
+          }
+        },
+        "parameters": {
+          "allowed": {
+            "type": "Array",
+            "defaultValue": [
+              "francecentral"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/f95e30a3-d111-591b-af1e-9cb6e26bffb0",
+      "properties": {
+        "displayName": "fictional-allowed-types",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "type",
+            "notIn": [
+              "Microsoft.Compute/virtualMachines",
+              "Microsoft.KeyVault/vaults",
+              "Microsoft.ServiceBus/namespaces",
+              "Microsoft.Web/sites",
+              "Microsoft.Insights/components",
+              "Microsoft.OperationalInsights/workspaces"
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/cef31263-9e29-5edb-8396-ab0cca5b16e4",
+      "properties": {
+        "displayName": "fictional-vault-rbac",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.KeyVault/vaults"
+              },
+              {
+                "field": "Microsoft.KeyVault/vaults/enableRbacAuthorization",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/c460dfb2-6871-555c-a716-28bf1f7798d4",
+      "properties": {
+        "displayName": "fictional-vault-delete-protection",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.KeyVault/vaults"
+              },
+              {
+                "field": "Microsoft.KeyVault/vaults/enablePurgeProtection",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/7f1f25bc-9de3-5a0c-baaf-8b75ce89f2c2",
+      "properties": {
+        "displayName": "fictional-servicebus-auth",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.ServiceBus/namespaces"
+              },
+              {
+                "field": "Microsoft.ServiceBus/namespaces/disableLocalAuth",
+                "notEquals": true
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/policyDefinitions/0a6a5701-e609-5cd6-986f-1f03bac02ed6",
+      "properties": {
+        "displayName": "fictional-function-network",
+        "policyType": "BuiltIn",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "allOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Web/sites"
+              },
+              {
+                "field": "Microsoft.Web/sites/virtualNetworkSubnetId",
+                "notEquals": "example-subnet"
+              }
+            ]
+          },
+          "then": {
+            "effect": "deny"
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-app-insights",
+      "properties": {
+        "displayName": "example-lock-app-insights",
+        "policyType": "Custom",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "type",
+            "equals": "Microsoft.Insights/components"
+          },
+          "then": {
+            "effect": "[parameters('effect')]",
+            "details": {
+              "type": "Microsoft.Authorization/locks",
+              "existenceCondition": {
+                "field": "Microsoft.Authorization/locks/level",
+                "equals": "CanNotDelete"
+              },
+              "roleDefinitionIds": [
+                "/providers/Microsoft.Authorization/roleDefinitions/c056291d-f74d-5a40-afd2-33ce1fbbbb72"
+              ],
+              "deployment": {
+                "properties": {
+                  "mode": "incremental",
+                  "template": {
+                    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "contentVersion": "1.0.0.0",
+                    "resources": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "effect": {
+            "type": "String",
+            "defaultValue": "DeployIfNotExists",
+            "allowedValues": [
+              "DeployIfNotExists",
+              "Disabled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-function-app",
+      "properties": {
+        "displayName": "example-lock-function-app",
+        "policyType": "Custom",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "type",
+            "equals": "Microsoft.Web/sites"
+          },
+          "then": {
+            "effect": "[parameters('effect')]",
+            "details": {
+              "type": "Microsoft.Authorization/locks",
+              "existenceCondition": {
+                "field": "Microsoft.Authorization/locks/level",
+                "equals": "CanNotDelete"
+              },
+              "roleDefinitionIds": [
+                "/providers/Microsoft.Authorization/roleDefinitions/c056291d-f74d-5a40-afd2-33ce1fbbbb72"
+              ],
+              "deployment": {
+                "properties": {
+                  "mode": "incremental",
+                  "template": {
+                    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "contentVersion": "1.0.0.0",
+                    "resources": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "effect": {
+            "type": "String",
+            "defaultValue": "DeployIfNotExists",
+            "allowedValues": [
+              "DeployIfNotExists",
+              "Disabled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-log-analytics",
+      "properties": {
+        "displayName": "example-lock-log-analytics",
+        "policyType": "Custom",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "type",
+            "equals": "Microsoft.OperationalInsights/workspaces"
+          },
+          "then": {
+            "effect": "[parameters('effect')]",
+            "details": {
+              "type": "Microsoft.Authorization/locks",
+              "existenceCondition": {
+                "field": "Microsoft.Authorization/locks/level",
+                "equals": "CanNotDelete"
+              },
+              "roleDefinitionIds": [
+                "/providers/Microsoft.Authorization/roleDefinitions/c056291d-f74d-5a40-afd2-33ce1fbbbb72"
+              ],
+              "deployment": {
+                "properties": {
+                  "mode": "incremental",
+                  "template": {
+                    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "contentVersion": "1.0.0.0",
+                    "resources": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "effect": {
+            "type": "String",
+            "defaultValue": "DeployIfNotExists",
+            "allowedValues": [
+              "DeployIfNotExists",
+              "Disabled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-service-bus",
+      "properties": {
+        "displayName": "example-lock-service-bus",
+        "policyType": "Custom",
+        "mode": "All",
+        "policyRule": {
+          "if": {
+            "field": "type",
+            "equals": "Microsoft.ServiceBus/namespaces"
+          },
+          "then": {
+            "effect": "[parameters('effect')]",
+            "details": {
+              "type": "Microsoft.Authorization/locks",
+              "existenceCondition": {
+                "field": "Microsoft.Authorization/locks/level",
+                "equals": "CanNotDelete"
+              },
+              "roleDefinitionIds": [
+                "/providers/Microsoft.Authorization/roleDefinitions/7c38bfb2-4ba1-5992-b603-08f051465f04"
+              ],
+              "deployment": {
+                "properties": {
+                  "mode": "incremental",
+                  "template": {
+                    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "contentVersion": "1.0.0.0",
+                    "resources": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": {
+          "effect": {
+            "type": "String",
+            "defaultValue": "DeployIfNotExists",
+            "allowedValues": [
+              "DeployIfNotExists",
+              "Disabled"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policySetDefinitions/example-resource-locks",
+      "properties": {
+        "displayName": "Example resource locks",
+        "policyType": "Custom",
+        "parameters": {
+          "effect": {
+            "type": "String",
+            "defaultValue": "DeployIfNotExists"
+          }
+        },
+        "policyDefinitions": [
+          {
+            "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-app-insights",
+            "policyDefinitionReferenceId": "app-insights",
+            "parameters": {
+              "effect": {
+                "value": "[parameters('effect')]"
+              }
+            }
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-function-app",
+            "policyDefinitionReferenceId": "function-app",
+            "parameters": {
+              "effect": {
+                "value": "[parameters('effect')]"
+              }
+            }
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-log-analytics",
+            "policyDefinitionReferenceId": "log-analytics",
+            "parameters": {
+              "effect": {
+                "value": "[parameters('effect')]"
+              }
+            }
+          },
+          {
+            "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/policyDefinitions/example-lock-service-bus",
+            "policyDefinitionReferenceId": "service-bus",
+            "parameters": {
+              "effect": {
+                "value": "[parameters('effect')]"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "source_roles": [
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/roleAssignments/c92ae3c5-d69f-5249-b427-966a94ce29e2",
+      "name": "common-read",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/8c8235ae-91c1-566d-ab7b-482b7caab7d4",
+      "principalId": "a57be4b1-541c-5b6f-b362-d54a82795399",
+      "principalType": "Group"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/roleAssignments/c34e5276-6388-5178-a151-f44fd4bf47c9",
+      "name": "old-locks",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/c056291d-f74d-5a40-afd2-33ce1fbbbb72",
+      "principalId": "227d7115-d3af-5781-bdcf-27cdbaa58dc1",
+      "principalType": "ServicePrincipal"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/roleAssignments/4d54a4c1-dc70-5897-8051-3001b847d7d8",
+      "name": "old-contributor",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "roleDefinitionId": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/roleDefinitions/e3e27255-408a-57d6-b9b7-41cc9bb23b3a",
+      "principalId": "227d7115-d3af-5781-bdcf-27cdbaa58dc1",
+      "principalType": "ServicePrincipal"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-source/providers/Microsoft.Authorization/roleAssignments/6043b83b-4d43-595f-a3e4-c888c5f74f40",
+      "name": "source-owner",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-source",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/7c38bfb2-4ba1-5992-b603-08f051465f04",
+      "principalId": "fd0a983d-1f62-5b03-995e-e4bf318a7e56",
+      "principalType": "Group"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/providers/Microsoft.Authorization/roleAssignments/dc71482c-e67d-5ed5-a2dd-afe36f7210da",
+      "name": "local-read",
+      "scope": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/8c8235ae-91c1-566d-ab7b-482b7caab7d4",
+      "principalId": "c9e91323-01a7-5929-b0a0-6ef3004c7131",
+      "principalType": "Group"
+    }
+  ],
+  "target_roles": [
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/roleAssignments/c92ae3c5-d69f-5249-b427-966a94ce29e2",
+      "name": "common-read",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-alz",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/8c8235ae-91c1-566d-ab7b-482b7caab7d4",
+      "principalId": "a57be4b1-541c-5b6f-b362-d54a82795399",
+      "principalType": "Group"
+    },
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-workload-target/providers/Microsoft.Authorization/roleAssignments/e1d5a414-c497-52c8-93c0-e7072e76bc71",
+      "name": "destination-owner",
+      "scope": "/providers/Microsoft.Management/managementGroups/example-workload-target",
+      "roleDefinitionId": "/providers/Microsoft.Authorization/roleDefinitions/7c38bfb2-4ba1-5992-b603-08f051465f04",
+      "principalId": "fd0a983d-1f62-5b03-995e-e4bf318a7e56",
+      "principalType": "Group"
+    }
+  ],
+  "role_definitions": [
+    {
+      "id": "/providers/Microsoft.Management/managementGroups/example-alz/providers/Microsoft.Authorization/roleDefinitions/e3e27255-408a-57d6-b9b7-41cc9bb23b3a",
+      "roleName": "Example landing zone contributor",
+      "roleType": "CustomRole",
+      "assignableScopes": [
+        "/providers/Microsoft.Management/managementGroups/example-alz"
+      ],
+      "permissions": [
+        {
+          "actions": [
+            "*"
+          ],
+          "notActions": [
+            "Microsoft.Authorization/*/write",
+            "Microsoft.Authorization/*/delete",
+            "Microsoft.Authorization/elevateAccess/action"
+          ],
+          "dataActions": [],
+          "notDataActions": []
+        }
+      ]
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/roleDefinitions/c056291d-f74d-5a40-afd2-33ce1fbbbb72",
+      "roleName": "Example locks contributor",
+      "roleType": "BuiltInRole",
+      "assignableScopes": [
+        "/"
+      ],
+      "permissions": [
+        {
+          "actions": [
+            "Microsoft.Authorization/locks/*"
+          ],
+          "notActions": []
+        }
+      ]
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/roleDefinitions/7c38bfb2-4ba1-5992-b603-08f051465f04",
+      "roleName": "Owner",
+      "roleType": "BuiltInRole",
+      "assignableScopes": [
+        "/"
+      ],
+      "permissions": [
+        {
+          "actions": [
+            "*"
+          ],
+          "notActions": []
+        }
+      ]
+    },
+    {
+      "id": "/providers/Microsoft.Authorization/roleDefinitions/8c8235ae-91c1-566d-ab7b-482b7caab7d4",
+      "roleName": "Example reader",
+      "roleType": "BuiltInRole",
+      "assignableScopes": [
+        "/"
+      ],
+      "permissions": [
+        {
+          "actions": [
+            "*/read"
+          ],
+          "notActions": []
+        }
+      ]
+    }
+  ],
+  "source_exemptions": [],
+  "target_exemptions": [],
+  "resources": [
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.Compute/virtualMachines/example-1",
+      "type": "Microsoft.Compute/virtualMachines",
+      "location": "francecentral"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.KeyVault/vaults/example-2",
+      "type": "Microsoft.KeyVault/vaults",
+      "location": "francecentral"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.ServiceBus/namespaces/example-3",
+      "type": "Microsoft.ServiceBus/namespaces",
+      "location": "francecentral"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.Web/sites/example-4",
+      "type": "Microsoft.Web/sites",
+      "location": "francecentral"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.Insights/components/example-5",
+      "type": "Microsoft.Insights/components",
+      "location": "francecentral"
+    },
+    {
+      "id": "/subscriptions/cb7d3d35-80e6-541e-9768-19adb0079232/resourceGroups/example-app/providers/Microsoft.OperationalInsights/workspaces/example-6",
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "location": "francecentral"
+    }
+  ],
+  "compliance": {
+    "results": {
+      "nonCompliantResources": 25,
+      "nonCompliantPolicies": 5
+    }
+  },
+  "policy_states": [],
+  "notes": [
+    "All resource IDs, names, principal IDs, rule bodies, destination assignments and resource inventory are invented. The historical assignment count pattern and lock/identity relationships inspired the shape.",
+    "Compliance summary is illustrative; detailed compliance states are intentionally not reconstructed.",
+    "The synthetic lock deployment template is a placeholder for testing reference wiring only; never deploy it.",
+    "Compatible scenario is deliberately unversioned. Versioned scenario adds a 1.*.* selector to reproduce the observed class of limitation."
+  ]
+}
