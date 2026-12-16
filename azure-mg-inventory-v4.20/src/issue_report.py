@@ -77,6 +77,10 @@ def issue_details(bundle, result):
             impact='Replacement access requires review before rehearsal.'
             if 'incomplete' in low:
                 action='Check the missing reads listed above. Verify directory membership visibility and role assignment reads at the affected scopes, then collect again. A failed read cannot establish absence of access.'
+                if 'tenant-root inheritance' in low:
+                    action='Compare the source and destination inherited RBAC lists in Evidence → Policy identity discovery. Check different_assignment_ids and endpoint visibility, then refresh both reads. Do not grant roles to clear this warning.'
+                elif 'microsoft graph group membership' in low:
+                    action='Check Microsoft Graph access to transitive group membership for the current identity. Verify any other listed scopes and collect again.'
             elif 'group-based' in low:
                 action='Review the group IDs and role scopes in Evidence with the group owner. A new identity does not inherit the previous identity’s group membership. Prepare an approved replacement separately.'
             elif 'unresolved' in low:

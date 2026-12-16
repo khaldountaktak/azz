@@ -94,7 +94,19 @@ def review_panel(s, detailed=False):
             out+='<p><strong>What to check next</strong></p><p>Open the breakdown and compare the affected rule, member parameters and version with the Azure assignment. Correct the missing or inconsistent evidence before collecting again.</p>'
         if not detailed:out+=jump('Issues & preflight','Inspect affected policies')
         out+='</div>'
+    # Collapse identical coverage gaps in the summary only. Keep the
+    # individual evidence and blockers in the exact phase breakdown.
+    gaps={}
     for r in other:
+        if r.get('code')=='POLICY_IDENTITY_GRANTS' and r.get('reason','').startswith('Incomplete policy identity discovery:'):
+            gaps.setdefault(r['reason'],[]).append(r)
+    for reason,rows in gaps.items():
+        if len(rows)<2:continue
+        out+='<div class="review-card blocked"><h4>One access check affects '+str(len(rows))+' policy assignments</h4><p>'+e(reason)+'</p>'
+        out+=disclosure('Affected assignments','<ul>'+''.join('<li>'+e(x['object'])+'</li>' for x in rows)+'</ul>')
+        out+='<p>'+e(rows[0]['next_action'])+'</p></div>'
+    for r in other:
+        if r in gaps.get(r.get('reason'),[]) and len(gaps[r['reason']])>1:continue
         out+='<div class="review-card blocked"><h4>'+e(r['title'])+' — '+e(r['object'])+'</h4><p>'+e(r['reason'])+'</p>'
         if detailed:out+='<p>'+e(r['next_action'])+'</p>'
         else:out+=jump('Issues & preflight','Review finding')

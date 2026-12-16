@@ -8,6 +8,38 @@ from .providers.rbac import permissions_signature,privilege_facts
 NONE='RECREATE_WITHOUT_NEW_GRANTS'
 GRANT='APPROVE_DECLARED_REMEDIATION_ROLES'
 
+def inherited_grants(rows,scopes):
+    """Compare exact ancestor observations, independent of CLI display fields."""
+    if not isinstance(rows,list):
+        raise ValueError('Missing inherited role assignment list')
+    found={}
+    for row in rows:
+        if not isinstance(row,dict) or not prop(row,'scope'):
+            raise ValueError('Missing role assignment scope')
+        if norm(prop(row,'scope')) not in scopes:continue
+        rid=norm(row.get('id'))
+        if rid=='/' or not prop(row,'principalId') or not prop(row,'roleDefinitionId'):
+            raise ValueError('Incomplete inherited role assignment')
+        config=shared_configuration(row,'roles')
+        if rid in found and found[rid]!=config:
+            raise ValueError('Conflicting inherited role assignment')
+        found[rid]=config
+    return found
+
+
+def compare_inheritance(data,scopes):
+    # Both endpoint queries explicitly use --include-inherited. Compare before
+    # supplementing from ancestor reads so one endpoint cannot mask the other.
+    try:
+        before=inherited_grants(data.get('source-roles'),scopes)
+        after=inherited_grants(data.get('target-roles'),scopes)
+    except ValueError as exc:
+        return dict(status='INCOMPLETE',reason=str(exc))
+    differences=sorted(k for k in before.keys()|after.keys() if before.get(k)!=after.get(k))
+    return dict(status='DIFFERENT' if differences else 'AGREE',source_count=len(before),
+                target_count=len(after),different_assignment_ids=differences)
+
+
 def discover(client,topology,data,source,target,sub,tenant):
     # The hierarchy is a flat snapshot. Walk parent IDs, never display names.
     parents={norm(n['id']):norm(n.get('parent')) for n in topology or []}
@@ -29,7 +61,7 @@ def discover(client,topology,data,source,target,sub,tenant):
         principal=norm(identity.get('principalId'))
         if principal!='/':candidates[key]=principal
     if not candidates:return {}
-    missing=[k for k in ('source-roles','source-role-descendants','target-roles') if k not in data]
+    missing=[k for k in ('source-roles','source-role-descendants','target-roles') if not isinstance(data.get(k),list)]
     for side,chain in paths.items():
         if not chain or chain[-1]!=norm(MG+tenant) or parents.get(chain[-1])!='/':missing.append(side+' path to tenant root')
     groups={}
@@ -38,18 +70,38 @@ def discover(client,topology,data,source,target,sub,tenant):
         except (RuntimeError,ValueError,TypeError,KeyError,AttributeError):groups[principal]=None
     relevant=set(groups)
     for ids in groups.values():relevant.update(ids or [])
-    # Read each shared ancestor once. Merge exact-scope records only into
+    root=norm(MG+tenant)
+    shared=set(paths['source']) & set(paths['target'])
+    coverage={}
+    if root in shared:
+        # The tenant root MG and the global '/' scope are distinct. Neither
+        # needs a standalone tenant-wide RBAC query for this migration.
+        coverage[root]=compare_inheritance(data,{root,'/'})
+        if coverage[root]['status']!='AGREE':
+            missing.append('tenant-root inheritance '+coverage[root]['status'].lower())
+    # Read each lower ancestor once. Merge exact-scope records only into
     # their own branch. Keep descendant coverage from the subscription --all read.
-    for scope in sorted(set(paths['source']+paths['target'])):
+    for scope in sorted(set(paths['source']+paths['target'])-{root}):
+        if scope==norm(MG+target):
+            # The target endpoint was already queried with inherited grants.
+            if scope in shared:
+                coverage[scope]=compare_inheritance(data,{scope})
+                if coverage[scope]['status']!='AGREE':missing.append(scope)
+            continue
         try:
             rows=client.roles(scope)
             if not isinstance(rows,list):raise ValueError('Invalid role list')
-        except (RuntimeError,ValueError):
+        except (RuntimeError,ValueError) as exc:
+            if scope in shared:
+                coverage[scope]=compare_inheritance(data,{scope})
+                coverage[scope]['direct_read_error']=type(exc).__name__
+                if coverage[scope]['status']=='AGREE':continue
             missing.append(scope)
             continue
         for side,chain in paths.items():
             if scope not in chain:continue
-            existing=data.setdefault(side+'-roles',[])
+            existing=data.get(side+'-roles')
+            if not isinstance(existing,list):continue
             known=index(existing)
             for row in rows:
                 if norm(prop(row,'scope'))!=scope or norm(prop(row,'principalId')) not in relevant:continue
@@ -67,13 +119,13 @@ def discover(client,topology,data,source,target,sub,tenant):
         gaps=missing+(['Microsoft Graph group membership'] if memberships is None else [])
         links={}
         for side,chain in paths.items():
-            rows=data.get(side+'-roles',[])+data.get('source-role-descendants',[])+data.get('source-roles',[])
+            rows=[r for k in (side+'-roles','source-role-descendants','source-roles') if isinstance(data.get(k),list) for r in data[k]]
             for rid,r in index(rows).items():
                 scope=prop(r,'scope')
                 if not scope or not (norm(scope) in chain or scope=='/' or within(scope,sub)):continue
                 if norm(prop(r,'principalId')) in (memberships or []):
                     links[rid]=dict(id=rid,scope=scope,group=prop(r,'principalId'),role=prop(r,'roleDefinitionId'))
-        result[key]=dict(principal=pid,paths=paths,groups=memberships,missing=gaps,
+        result[key]=dict(principal=pid,inherited_checks=coverage,paths=paths,groups=memberships,missing=gaps,
                          indirect=[links[k] for k in sorted(links)])
     return result
 
