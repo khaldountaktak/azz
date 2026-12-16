@@ -1,0 +1,112 @@
+"""Progressive-disclosure operator views. Presentation only: no safety gate changes."""
+from collections import Counter
+import json
+from .report import e, table
+
+CSS = '''<style>
+.operator{max-width:1120px;margin:0 auto;color:#213247}.operator h3{font-size:21px;margin:30px 0 12px;letter-spacing:-.02em}.operator h4{margin:0 0 7px;font-size:15px}.operator p{line-height:1.55;margin:6px 0 12px}.operator .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.11em;font-weight:700;color:#52657b;margin:0 0 8px}.operator .lead{font-size:17px}.operator .route{border:1px solid #dce3ec;border-radius:12px;padding:20px;margin-top:16px;background:#fff}.operator .shared-path{font-size:13px;text-align:center;padding:11px;background:#f3f6fa;border-radius:6px;overflow-wrap:anywhere}.operator .route-grid{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);align-items:stretch;gap:12px;margin:14px 0}.operator .branch{border:1px solid #dce3ec;border-radius:9px;padding:15px;min-width:0}.operator .branch.target{border-color:#b0c9df;background:#f7fbff}.operator .branch .mg{font-size:17px;font-weight:650;overflow-wrap:anywhere}.operator .crumb{color:#52657b;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.operator .subscription{margin-top:12px;border-left:3px solid #2563eb;padding:10px 12px;background:#f0f5fb;border-radius:4px;overflow-wrap:anywhere}.operator .route-arrow{display:flex;align-items:center;justify-content:center;flex-direction:column;color:#52657b;font-size:23px}.operator .route-arrow small{font-size:11px;text-align:center}.operator .result-band{border:1px solid #e1c487;background:#fffbef;border-radius:8px;padding:12px 15px;margin-top:16px}.operator .result-band.ready{border-color:#b7c8db;background:#f5f8fc}.operator .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0}.operator .metrics div{padding:10px 12px;border-left:1px solid #dce3ec;min-width:0}.operator .metrics strong{font-size:24px;display:block;font-variant-numeric:tabular-nums}.operator .metrics small{color:#52657b;line-height:1.3}.operator .impact-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.operator .impact-card{border:1px solid #dce3ec;border-radius:8px;padding:14px;min-width:0}.operator .impact-card strong{font-size:23px;font-variant-numeric:tabular-nums}.operator .impact-card .delta{font-size:12px;color:#52657b;line-height:1.45;margin-top:8px}.operator .step{display:grid;grid-template-columns:34px minmax(0,1fr);gap:13px;border-top:1px solid #dce3ec;padding:16px 0}.operator .step-number{width:32px;height:32px;display:grid;place-items:center;background:#e8eff8;border-radius:50%;font-weight:700;color:#28476a}.operator .step p{margin:4px 0 8px}.operator .step .action-list{list-style:none;padding:0;margin:6px 0}.operator .action-list li{padding:6px 0;overflow-wrap:anywhere}.operator .action-list .verb{display:inline-block;font-size:12px;color:#52657b;margin-left:6px}.operator .quiet{color:#52657b;font-size:13px}.operator .review-card{border:1px solid #dce3ec;border-radius:8px;padding:14px;margin:9px 0;overflow-wrap:anywhere}.operator .review-card.blocked{border-left:4px solid #b7791f}.operator .review-card summary{font-weight:650}.operator .review-card ul{margin:8px 0;padding-left:20px}.operator .review-card li{margin:6px 0;line-height:1.4}.operator details{margin:10px 0}.operator details>summary{color:#254d79;font-weight:600;cursor:pointer;padding:3px 0}.operator .jump{background:white;border:1px solid #b0c2d6;color:#204e80;padding:7px 12px;border-radius:6px;font-weight:600;font-size:13px;margin:4px 0}.operator .tiny-table td,.operator .tiny-table th{font-size:13px;padding:8px}.operator .section-note{font-size:13px;color:#52657b;margin-top:5px}.operator .pill{font-size:11px;font-weight:600;background:#e8eef6;padding:3px 7px;border-radius:4px;display:inline-block}.operator .scope-tag{font-size:12px;color:#52657b}.operator .checklist{padding-left:20px}.operator .checklist li{margin:7px 0}.operator .route .arrow-mobile{display:none}
+@media(max-width:720px){.operator .route{padding:13px}.operator .route-grid{grid-template-columns:1fr;gap:8px}.operator .route-arrow{min-height:32px;transform:none}.operator .route-arrow .arrow-desktop{display:none}.operator .route .arrow-mobile{display:inline}.operator .impact-grid{grid-template-columns:1fr}.operator .metrics{gap:4px}.operator .metrics div{padding:6px}.operator .metrics strong{font-size:21px}.operator h3{font-size:19px}}
+</style>'''
+
+
+def policy_review(issues):
+    """Group *display* findings; keep phase-specific counts and exact entries separate.
+
+    Use the entire diagnostic entry for unique counting, not display names or member IDs
+    alone. A changed selector, reason, classification or other evidence is distinct.
+    Raw blocker IDs remain independent and authoritative.
+    """
+    phases={};groups={};all_entries=set();ids=[]
+    for issue in issues:
+        if issue.get('code')!='POLICY_ANALYSIS_INCOMPLETE':continue
+        phase=issue.get('stage') or 'unknown';ids.append(issue['id'])
+        rows=issue.get('evidence',{}).get('unknown_expressions',[])
+        phases[phase]=phases.get(phase,0)+len(rows)
+        for row in rows:
+            # Include assignment ID, not just its friendly name. Different phases
+            # may report different effective versions, reasons or applicability.
+            key=tuple(str(row.get(k) or '') for k in ('assignment','classification','reason','selector','effective_version'))
+            if key not in groups:
+                groups[key]={'assignment':row.get('assignment'),'name':row.get('assignment_name') or row.get('assignment') or 'Unknown assignment','origin':row.get('classification') or 'UNKNOWN_ORIGIN','reason':row.get('reason') or 'Reason not supplied','selector':row.get('selector'),'effective_version':row.get('effective_version'),'counts':Counter(),'entries':set(),'samples':set()}
+            group=groups[key];entry=json.dumps(row,sort_keys=True,ensure_ascii=True);all_entries.add(entry);group['entries'].add(entry);group['counts'][phase]+=1
+            if row.get('member'):group['samples'].add(str(row['member']))
+    ordered=[]
+    for g in groups.values():
+        ordered.append({**g,'counts':dict(sorted(g['counts'].items())),'entries':len(g['entries']),'samples':sorted(g['samples'])[:3]})
+    ordered.sort(key=lambda g:(-g['entries'],str(g['name']),str(g['reason']),str(g['assignment'])))
+    return {'blocker_ids':ids,'phase_counts':phases,'distinct_entries':len(all_entries),'groups':ordered}
+
+
+def short_reason(g):
+    r=g['reason'];low=r.lower()
+    if 'version' in low and ('catalog' in low or 'selector' in low or 'definition' in low or 'effective' in low):
+        return 'The policy version needed for analysis is missing, ambiguous or does not match the collected version.'
+    if 'override' in low:return 'The analyzer could not determine the policy effect after assignment overrides.'
+    if 'parameter' in low:return 'The analyzer could not resolve a policy parameter or expression.'
+    if 'selector' in low:return 'The analyzer could not establish where this policy applies.'
+    return 'The analyzer could not fully interpret this policy configuration.'
+
+
+def disclosure(title, body):return '<details><summary>'+e(title)+'</summary>'+body+'</details>'
+
+def jump(tab,label):return '<button class="jump" type="button" data-jump-tab="'+e(tab)+'">'+e(label)+'</button>'
+
+
+def review_panel(s, detailed=False):
+    review=s.get('policy_review',{});roots=s['root_issues'];other=[x for x in roots if x.get('code')!='POLICY_ANALYSIS_INCOMPLETE'];out=''
+    if review.get('blocker_ids'):
+        groups=review['groups'];n=review['distinct_entries'];phase=review['phase_counts'];retained=bool(groups) and all(x['origin']=='RETAINED_BASELINE' for x in groups)
+        out+='<div class="review-card blocked"><h4>Policy compatibility check incomplete</h4><p>We could not verify every policy involved in '+('both the preparation and destination stages' if 'preparation' in phase and 'destination' in phase else 'the '+', '.join(phase)+' stage')+'. This is an analysis limitation, not a confirmed policy conflict.</p>'
+        if groups:
+            out+='<p><strong>'+e(n)+' distinct unresolved diagnostic '+('entry' if n==1 else 'entries')+'</strong> across '+e(len({(g['assignment'],g['origin']) for g in groups}))+' affected assignment(s)'+'. '+e('All listed entries are from retained governance. Their interactions with new policies still need verification.' if retained else 'The groups below distinguish existing and newly applicable governance.')+'</p>'
+        else:out+='<p>The detailed unresolved entries were not available in the snapshot. Treat this check as unresolved.</p>'
+        out+='<p class="quiet">'+e(' · '.join(p.capitalize()+': '+str(c)+' reported entries' for p,c in phase.items()))+'. The original phase blockers remain in force.</p>'
+        if groups:
+            # One readable line per assignment/origin, with the exact groups
+            # kept in the expandable breakdown below.
+            by_assignment={}
+            for g in groups:
+                key=(g['assignment'],g['origin'])
+                item=by_assignment.setdefault(key,{'name':g['name'],'origin':g['origin'],'entries':0,'selectors':set(),'reasons':set()})
+                item['entries']+=g['entries'];item['reasons'].add(short_reason(g))
+                if g['selector']:item['selectors'].add(g['selector'])
+            ordered=sorted(by_assignment.values(),key=lambda x:(-x['entries'],str(x['name']),x['origin']))
+            shown=ordered[:5] if detailed else ordered[:3]
+            out+='<ul>'
+            for g in shown:
+                origin={'RETAINED_BASELINE':'Keep existing assignment — no write','SOURCE_ONLY_BASELINE':'Currently inherited; review migration proposal','INCOMING':'New destination inheritance','RECREATED':'Proposed recreation'}.get(g['origin'],'Applicability not verified')
+                out+='<li><strong>'+e(g['name'])+'</strong> — '+e(g['entries'])+' '+('entry' if g['entries']==1 else 'entries')+'<br>'+e(origin)+'. '+e(' '.join(sorted(g['reasons'])))+(' <span class="scope-tag">Selectors: '+e(', '.join(sorted(g['selectors'])))+'</span>' if g['selectors'] else '')+'</li>'
+            out+='</ul>'
+            if len(ordered)>len(shown):out+='<p class="quiet">'+e(len(ordered)-len(shown))+(' more assignments in the expandable breakdown below.' if detailed else ' more assignments in Review.')+'</p>'
+            if detailed:
+                out+=disclosure('Exact reason and phase breakdown for every group',table(['Policy assignment','Origin','Reason','Selector','Reported effective version','Entries by phase','Sample members'],[(g['name'],g['origin'],g['reason'],g['selector'] or '—',g['effective_version'] or 'Not reported',', '.join(k+': '+str(v) for k,v in g['counts'].items()),', '.join(g['samples'])) for g in groups]))
+        out+='<p><strong>Next step:</strong> Run a fresh inventory with the version-aware collector. If still unresolved, inspect the exact reason below and the private scope-data/policy-version-analysis.json. Keep existing policies and their selectors unchanged.</p>'
+        if not detailed:out+=jump('Issues & preflight','Inspect affected policies')
+        out+='</div>'
+    for r in other:
+        out+='<div class="review-card blocked"><h4>'+e(r['title'])+' — '+e(r['object'])+'</h4><p>'+e(r['reason'])+'</p>'
+        if detailed:out+='<p>'+e(r['next_action'])+'</p>'
+        else:out+=jump('Issues & preflight','Review finding')
+        out+='</div>'
+    if not roots and not s['raw_blocker_count']:out+='<p>No blocking findings from the supported checks. Live validation and global approval are still required.</p>'
+    if s['raw_blocker_count'] and not roots:out+='<div class="review-card blocked">The plan is blocked; detailed root findings are unavailable. Inspect the raw blockers in Review.</div>'
+    if s['decisions']:out+='<p><strong>'+e(len(s['decisions']))+' exceptional choices remain.</strong> Review the available actions; recording a choice cannot waive technical blockers.</p>'+ ('' if detailed else jump('Issues & preflight','Review choices'))
+    return out
+
+
+def render(s):
+    h=s['hierarchy'];ready=s['status']=='READY_FOR_DRY_RUN';status='Ready to rehearse (not ready for live migration)' if ready else 'Decisions needed' if s['status']=='DECISION_REQUIRED' else 'Stop — unresolved findings';out=CSS+'<div class="operator"><p class="eyebrow">Migration overview</p><p class="lead">Move <strong>'+e(s['subscription_name'])+'</strong> to its new Management Group, while preserving the governance it needs.</p>'
+    if s['synthetic']:out+='<p class="quiet"><strong>Synthetic demonstration</strong> · No live Azure data.</p>'
+    from .inventory_view import CSS as INVENTORY_CSS,route_view,inventory_view
+    out=INVENTORY_CSS+out+route_view(s)
+    out+='<div class="result-band '+('ready' if ready else '')+'"><strong>'+e(status)+'</strong><p>Read-only planning. '+('Candidate sequence passed the supported offline checks.' if ready else 'The plan contains proposed changes, but cannot be rehearsed as ready until the remaining blockers are resolved.' if s['raw_blocker_count'] else 'Review required before rehearsal.')+' Live Azure execution is disabled.</p><div class="metrics">'+''.join('<div><strong>'+e(v)+'</strong><small>'+e(k)+'</small></div>' for k,v in [('Candidate operations',len(s['operations'])),('Blocking checks',s['raw_blocker_count']),('Exceptional choices',len(s['decisions']))])+'</div></div>'
+    if s['raw_blocker_count'] or s['decisions']:out+=jump('Issues & preflight','Review remaining checks')
+    out+=inventory_view(s)
+    losses=sum(x.get('accepted_loss',0) for x in s['governance'])
+    if losses:out+='<div class="review-card blocked"><strong>'+str(losses)+' explicitly accepted governance losses.</strong> Review these exceptions and their recorded evidence before any future execution.</div>'
+    if s['recorded_decisions']:out+=disclosure('Recorded exceptional choices ('+str(len(s['recorded_decisions']))+')',table(['Action','Object / role','Reviewer','Recorded justification (not proof of authorization)'],[(x['action'],x['role'],x['reviewer'],x['rationale']) for x in s['recorded_decisions']]))
+    from .journey_view import render_journey
+    out+=render_journey(s)
+    out+='<h3>04 / What still needs attention?</h3>'+review_panel(s)
+    out+='<h3>05 / Before any real execution</h3><p>One global change approval, a fresh inventory, effective write and return permissions, policy/workload validation, GitOps coordination and recovery readiness.</p>'+disclosure('Complete go/no-go checklist', '<ul class="checklist">'+''.join('<li><strong>'+e(k)+'</strong> — '+e(v)+'</li>' for k,v in s['checks'])+'</ul>')+'<p class="quiet">Rehearsal: '+e(s.get('rehearsal') or 'Not available')+' · Actual execution and automatic rollback are disabled.</p>'+jump('Evidence','Open technical plan and evidence')+'</div>'
+    return out
