@@ -4,6 +4,17 @@ A generic, preservation-first, Terraform-inspired planning tool for moving **one
 
 **Read-only release.** `plan` collects and compiles; `resolve` changes the saved plan through validated, typed inputs; `apply --dry-run` verifies and displays the saved operation previews. It never writes to Azure. Actual execution, live permission checking, resource-existence checking, execution journaling, runtime principal binding and rollback execution are future work. A clean static plan is not a guarantee of effective policy or permissions equivalence.
 
+## Source cleanup after a move
+
+A fresh plan also inventories each outgoing management group up to the first shared ancestor. Open **Plan → Source cleanup** or see section 7 of the runbook. The saved plan and operator JSON expose `source_cleanup`. Recollect old snapshots to include the new direct reads.
+
+- Keep the original grants through the move. Check the recipient, role, scope and conditions of each replacement. A grant inherited from a higher group belongs to that group.
+- **Keep** protects groups with remaining children or missing evidence. A protected child also protects its ancestors. Shared ancestors and the tenant root never enter the retirement list.
+- **Review after verification** is conditional on the lower group being retired first. Visible children alone cannot establish that the group is empty. Follow the checklist before removing anything. Preserve unrelated workloads, shared roles and identities.
+- Inspect exact-scope exemptions, grants, assignments, initiatives, definitions and custom role scopes. Check for residual subscription grants to retiring system identities. Inventory cannot prove the absence of external dependencies. Confirm quotas, PIM, external references, automation and live permissions independently.
+
+The review is separate from the migration operation graph. Neither planning nor rehearsal deletes objects. No review status constitutes approval to retire a management group.
+
 ## Testing a move under different ancestors
 
 Use a fresh plan for each source and target. The source must be the subscription’s actual direct parent. A saved request reuses the endpoint IDs and refreshes the hierarchy. If the endpoints change, supply the new IDs instead.

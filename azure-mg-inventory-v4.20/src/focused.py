@@ -246,6 +246,10 @@ class FocusedInventory(Inventory):
                 if norm(prop(e,'policyAssignmentId')) in lost_ids: finding('Exemption reference',e['id'],'Exemption references an assignment no longer inherited; review mapping.')
             self.analysis={'observed_only':observed_only,'source':source,'target':target,'subscription':sid,'status':'partial' if self.errors else 'projection-only','delta':result,'findings':findings}
             if identity_discovery:self.analysis['identity_discovery']=identity_discovery
+            if getattr(self,'auto_mode',False) and not observed_only and hasattr(self.client,'cleanup_catalog'):
+                from .cleanup import collect
+                self.milestone('Check outgoing management groups for later cleanup')
+                self.analysis['cleanup_inventory']=collect(self.client,self.topology,source,target,tenant)
             self.save('migration-impact.json',self.analysis)
         except Exception as e:
             record=diagnostic('focused-inventory',e,(source,sid,target))

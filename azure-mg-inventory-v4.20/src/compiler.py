@@ -258,6 +258,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                 role_op(rr,{'$operation':oid,'path':'identity.principalId'},[oid],binding_source=r['id']); role_handled.add(norm(rr['id']))
     from .providers.rbac import privilege_facts
     def privileged(rd): return privilege_facts(rd)['broad_or_administrative']
+    source_links={}
     cloned_roles={}; grant_ops={}; role_remaps={}; extended_roles={}
     extend_enabled=propose_access and planning_profile.get('allow_custom_role_scope_extension',True)
     def extend_role(rd):
@@ -336,12 +337,15 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                 block('Explicit privileged grant decision required: '+key)
                 return None
         grant_key=(norm(scope),norm(role_id).rsplit('/',1)[-1],json.dumps(principal,sort_keys=True),condition,cv)
-        if grant_key in grant_ops: return grant_ops[grant_key]
+        if grant_key in grant_ops:
+            source_links[norm(r['id'])]=next(o['resource_id'] for o in ops if o['id']==grant_ops[grant_key])
+            return grant_ops[grant_key]
         rid=scope+AUTH+'roleAssignments/'+str(uuid.uuid5(uuid.NAMESPACE_URL,norm(r['id'])+'|'+scope.lower()+'|'+json.dumps(principal,sort_keys=True)))
         props={'roleDefinitionId':role_id,'principalId':principal,'principalType':('ServicePrincipal' if isinstance(principal,dict) else prop(r,'principalType') or 'Unknown')}
         if condition: props.update(condition=condition,conditionVersion=cv)
         if prop(r,'description'): props['description']=prop(r,'description')
         grant_ops[grant_key]=add('create-role-assignment',rid,{'properties':props},deps,api='2022-04-01',rollback={'method':'DELETE','resource_id':rid,'only_if_created_by_run':True})
+        source_links[norm(r['id'])]=rid
         if admin or broad_proposal:ops[-1]['precondition']+=' Verify whole-plan security/change approval, effective access, execution permissions and exact principal/role/scope before any write.'
         if admin_proposal or broad_proposal:
             c=admin_proposal or broad_proposal
@@ -393,6 +397,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                     local=within(remap,sub); phase='prepare' if local or (automatic and norm(remap) in {norm(p['id']) for p in before_p}) else 'post-move'; rid=scope+AUTH+'policyExemptions/'+newname(r['id']); props={k:copy.deepcopy(prop(r,k)) for k in ('displayName','description','metadata','exemptionCategory','expiresOn','policyDefinitionReferenceIds','resourceSelectors') if prop(r,k,None) is not None}; props['policyAssignmentId']=remap
                     if not props.get('exemptionCategory'): raise ValueError('Missing exemption category')
                     deps=[o['id'] for o in ops if o['resource_id']==remap]; add('create-exemption',rid,{'properties':props},deps,phase=phase,api='2022-07-01-preview',rollback={'method':'DELETE','resource_id':rid,'only_if_created_by_run':True})
+                    source_links[obj]=rid
                 elif choice=='KEEP' and action=='Review retained exemption' and oldaid in {norm(x['id']) for x in future['policies']}: pass
                 elif choice=='ACCEPT_LOSS' and action=='Review lost exemption': pass
                 else: raise ValueError('Exemption requires valid KEEP, REMAP, RECREATE or ACCEPT_LOSS; obsolete retained exemptions need manual cleanup and fresh snapshot')
@@ -477,6 +482,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
     # Keep candidate operations visible even if blocked; never dispatch them.
     result=dict(schema_version=1,mode='automatic-preservation-dry-run' if automatic else 'offline-dry-run-only',status='BLOCKED' if blockers else ('READY_FOR_DRY_RUN' if automatic else 'PENDING_OPERATION_APPROVAL'),tenant=tenant,subscription=sid,source=source,target=target,plan_fingerprint=expected['plan_fingerprint'],review_fingerprint=digest(decisions),blockers=list(dict.fromkeys(blockers)),operations=ops,manual_reviews=manual,preflight_evidence=list(gr.values()),conflicts=final_screen,expected={'parent':target,'policy_assignment_ids':sorted([r['id'] for r in future['policies']+created]),'role_assignment_ids':sorted([r['id'] for r in future['roles']]+[o['resource_id'] for o in ops if o['kind']=='create-role-assignment']),'exemption_ids':sorted([r['id'] for r in future['exemptions']]+[o['resource_id'] for o in ops if o['kind']=='create-exemption'])},permission_requirements={'subscription':['Microsoft.Management/managementGroups/write','Microsoft.Management/managementGroups/subscriptions/write','Microsoft.Authorization/roleAssignments/write','Microsoft.Authorization/roleAssignments/delete','Microsoft.Management/register/action'],'source_and_target':['Microsoft.Management/managementGroups/write'],'additional':sorted(set('Microsoft.Authorization/'+o['resource_id'].split(AUTH)[-1].split('/')[0]+('/versions' if o['kind'] in ('create-policy-definition-version','create-initiative-version') else '')+('/delete' if o['method']=='DELETE' else '/write') for o in ops if AUTH in o['resource_id'])),'status':'UNVERIFIED; execution identity and effective permissions must be checked separately'},validation=['Verify actual parent and compare BEFORE, expected and AFTER.','Check compliance after reevaluation and application health.','Reconcile Terraform/GitOps.'],rollback_notes=['Never delete shared objects; remove only artifacts journaled as created by this run.','Reverse dependency order and obtain fresh authorization; policy remediation side effects may not be reversible.'])
     if automatic:
+        result['source_replacements']={**source_links,**replacements,**definition_remaps,**{k:v[0] for k,v in defmap.items()}}
         result['replacement_assignments']=dict(replacements)
         result['definition_remaps']=dict(definition_remaps)
         result['role_remaps']=dict(role_remaps)
@@ -501,7 +507,7 @@ def accept_approval(result, approval):
 
 def governance_signature(b):
     a=b['analysis']; d=a['delta']
-    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'),'identity_discovery':a.get('identity_discovery',{}), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
+    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'),'identity_discovery':a.get('identity_discovery',{}),'cleanup_inventory':a.get('cleanup_inventory',{}), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
 
 def check_fresh(result, original, fresh, now=None):
     result=copy.deepcopy(result); now=now or datetime.now(timezone.utc)

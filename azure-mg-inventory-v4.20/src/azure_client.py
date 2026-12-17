@@ -218,6 +218,10 @@ class AzureClient:
             args += ['--management-group', scope.rsplit('/', 1)[-1]]
         return self.run(args)
 
+    def cleanup_catalog(self, scope):
+        from .cleanup import catalog
+        return catalog(self,scope)
+
     def group(self, mg, expand=False):
         args=['account','management-group','show','--name',mg,'--no-register']
         if expand: args.append('--expand')

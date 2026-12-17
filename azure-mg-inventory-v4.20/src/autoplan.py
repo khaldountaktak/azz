@@ -261,6 +261,8 @@ def propose(bundle, now=None, decisions=None, profile=None, progress=None):
     from .issue_report import issue_details
     result['blocker_details']=issue_details(bundle,result)
     result['deferred_question_count']=len(questions) if result['status']=='BLOCKED' else 0
+    from .cleanup import plan as cleanup_plan
+    result['source_cleanup']=cleanup_plan(bundle,result)
     result['operation_fingerprint']=digest({k:v for k,v in result.items() if k!='operation_fingerprint'})
     return result
 

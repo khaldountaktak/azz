@@ -171,7 +171,8 @@ def render_journey(s):
             text='Grant this role to '+who+' on '+o['scope'].replace('Migrating subscription',sub,1)+'.'
             if o.get('condition_retained'):text+=' Keep the assignment condition.'
             if ac and ac['action']=='New remediation access':text+=' New access requires security approval.'
-            elif ac:text+=' The original grant remains at '+ac['source_scope']+'.'
+            elif ac:text+=' Keep the original grant at '+ac['source_scope']+' through verification. See source cleanup below.'
+            if not binding and o.get('detail'):text+=' '+o['detail']
             role_rows.append(row('Grant',o['object'],text,'create',fold('Exact proposed operation',op_table([o]))))
         elif o['kind']=='extend-role-assignable-scopes':
             ext=o.get('scope_extension') or {}
@@ -195,6 +196,18 @@ def render_journey(s):
     body='<ul class="checklist"><li>Confirm the new parent and that required policy and role assignments are present.</li><li>Verify actual permissions, policy compliance and workload health.</li><li>Align Terraform/GitOps with the new hierarchy before resuming automation.</li></ul>'
     if post:body+=card('Candidate post-move operations',limited([row('After move',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in post]))
     out+=stage(4,'Verify the result','Compare the actual Azure state with the expected plan. Live checks are not performed by this read-only release.',body)
+    cleanup=s.get('source_cleanup',{})
+    if cleanup:
+        body=''
+        for group in cleanup['groups']:
+            keep=group['status']=='KEEP'
+            why=' '.join(group['reasons']) if keep else 'No other visible children would remain after the previous step. Verify the group is empty before retiring its assignments and deleting the group.'
+            rows=[(x['kind'],x['name'],x['id'],x['replacement'] or 'Verify separately',x['action']) for x in group['items']]
+            detail=fold('Review '+str(len(rows))+' observed items',table(['Type','Original','Source ID','Replacement or coverage','Review'],rows)) if rows else ''
+            body+=row('Keep' if keep else 'Review after verification',group['name'],why,'keep' if keep else 'review',detail)
+        if cleanup['groups']:
+            body+=fold('Required checks before any removal','<ol>'+''.join('<li>'+e(x)+'</li>' for x in cleanup['gates'])+'</ol>')
+        out+=stage(5,'Source cleanup',cleanup['note'],body)
     exceptions=[x for x in changes if x['action'] in ('ACCEPT_LOSS','NOT_APPLICABLE')]
     if exceptions:out+=card('Exceptions to preservation',limited([row('Exception',x['name'],x['reason'],'review') for x in exceptions]))
     out+='</div>'+fold('View all '+str(len(ops))+' exact candidate operations in execution order',op_table(ops))
