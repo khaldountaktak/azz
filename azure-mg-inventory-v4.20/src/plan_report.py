@@ -33,6 +33,21 @@ def numeric_version_review(result):
         table(['Assignment','Policy reference','Selector','Azure effective version','Effect','Checked during'],rows))
 
 
+def graduation_review(result):
+    names={c['object'].lower():c['name'] for c in result.get('changes',[]) if c['kind']=='policies'}
+    grouped={}
+    for phase,screen in result.get('conflicts',{}).items():
+        for row in screen.get('preview_graduation_references',[]):
+            key=tuple(row[k] for k in ('assignment','member','selector','version'))
+            grouped.setdefault(key,[]).append(phase)
+    if not grouped:return ''
+    rows=[(names.get(aid.lower(),aid),member or 'Policy',selector,version,', '.join(phases))
+          for (aid,member,selector,version),phases in grouped.items()]
+    return fold('Preview wildcard resolved from stable catalog ('+str(len(rows))+')',
+        '<p>The catalog lists a stable rule within each shown wildcard range. The original selector is retained. The stable version is an offline projection and still needs live effective-version verification.</p>'+
+        table(['Assignment','Policy reference','Original selector','Stable catalog version','Checked during'],rows))
+
+
 def render_plan_report(path,b,result,snapshot,historical=False):
     a=b['analysis']; d=a['delta']; counts=Counter(c['action'] for c in result['changes']); kinds=Counter(o['kind'] for o in result['operations']); blocked=bool(result['blockers']);
     plan=STYLE+'<h3 class="'+('issue' if blocked else 'ok')+'">'+e(result['status'])+'</h3><p><strong>'+e(a['source'])+' &rarr; '+e(a['target'])+'</strong> | Subscription: <code>'+e(a['subscription'])+'</code></p><p>Preserve observed governance automatically. Reuse strong matching candidates; prepare missing dependencies at pilot scope. No Azure writes. No reviewer approvals have been asserted.</p>'
@@ -115,7 +130,7 @@ def render_plan_report(path,b,result,snapshot,historical=False):
     summary['historical']=historical
     summary['_plan_path']=str(snapshot/'saved-plan.json')
     summary['_report_context']=(b,result)
-    issues=CSS+'<div class="operator"><p class="eyebrow">Review summary</p>'+review_panel(summary,detailed=True)+numeric_version_review(result)+'</div>'+comparison_html+render_questions(result)+fold('Detailed phase checks, diagnostics and preflight evidence',issues)
+    issues=CSS+'<div class="operator"><p class="eyebrow">Review summary</p>'+review_panel(summary,detailed=True)+numeric_version_review(result)+graduation_review(result)+'</div>'+comparison_html+render_questions(result)+fold('Detailed phase checks, diagnostics and preflight evidence',issues)
     from .layer_view import technical_inventory
     evidence=STYLE+fold('Technical plan, exact operations and rehearsal',plan)+fold('Additional inventory: referenced templates and workload context',technical_inventory(summary['inventory']))+evidence
     plan=STYLE+render_operator(summary)

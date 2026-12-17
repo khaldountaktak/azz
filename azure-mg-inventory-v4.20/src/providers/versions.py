@@ -107,6 +107,7 @@ def reported_version_candidate(selector,effective):
 
 
 NUMERIC_EFFECTIVE='AZURE_EFFECTIVE_NUMERIC_FOR_PREVIEW_SELECTOR'
+PREVIEW_SELECTOR_STABLE_GRADUATION='PREVIEW_SELECTOR_MATCHED_STABLE_VERSION'
 
 
 def _global_builtin(definition):
@@ -137,8 +138,13 @@ def _numeric_selection(reference,definition,effective):
         # differ. Ignore unrelated metadata and read-only expansion fields.
         fields=('policyRule','mode','parameters','policyDefinitions','externalEvaluationEnforcementSettings')
         body={k:prop(row,k) for k in fields}
+        # Empty and omitted parameter maps are equivalent across ARM list/GET.
+        # Preserve non-empty parameters and all other semantic fields.
+        if body['parameters'] is None or body['parameters']=={}:
+            body['parameters']=None
         if isinstance(body['policyDefinitions'],list):
-            body['policyDefinitions']=[{k:x for k,x in m.items() if k not in READ_ONLY}
+            body['policyDefinitions']=[{k:x for k,x in m.items() if k not in READ_ONLY
+                                        and (k!='parameters' or (x is not None and x!={}))}
                                        for m in body['policyDefinitions'] if isinstance(m,dict)]
         if body['policyRule'] is not None or body['policyDefinitions'] is not None:
             if v in bodies and bodies[v]!=body:
@@ -229,6 +235,18 @@ def analysis_version_number(reference, definition):
             candidate=declared[selected]
             if selector_matches(selected,candidate):return candidate,'LATEST_COMPATIBLE_DECLARED_EXACT_BODY'
         observed=sorted({str(analysis_version_value(row)) for row in rows})
+        # A global built-in's wildcard preview channel can graduate to stable.
+        # Project from the complete catalog only, without changing its selector.
+        # A declared preview version must still be resolved via exact-body reads.
+        # Exact pins, custom policies and reported effective versions use their
+        # own evidence paths and never use this fallback.
+        declared_versions=prop(definition,'versions')
+        declared_preview=any(selector_matches(selected,v) for v in declared_versions) if isinstance(declared_versions,list) else False
+        if selected.endswith('-preview') and '*' in selected and _global_builtin(definition) and not declared_preview:
+            numeric_sel=selected.removesuffix('-preview')
+            stable=[v for v in observed if STABLE_VERSION.fullmatch(v) and selector_matches(numeric_sel,v)]
+            if stable:
+                return max(stable,key=version_key),PREVIEW_SELECTOR_STABLE_GRADUATION
         raise ValueError('No compatible version in catalog for selector '+selected+'; observed versions: '+(', '.join(observed[:12]) or '(none)')+(' ...' if len(observed)>12 else ''))
     # Azure wildcard selectors auto-ingest minor and/or patch updates. This is
     # the projected selection from observed catalog, not proof of live evaluation.
@@ -268,13 +286,13 @@ def validate_version_payload(definition,row,version,require_body=True):
 
 def analysis_definition(reference,definition):
     version,origin=analysis_version_number(reference,definition)
-    if origin==NUMERIC_EFFECTIVE:
+    if origin in (NUMERIC_EFFECTIVE,PREVIEW_SELECTOR_STABLE_GRADUATION):
         if version==analysis_version_value(definition) and prop(definition,'version')==version:
             _check_numeric_body(definition,definition,version)
             return analysis_member_overlay(definition),origin
         row=(definition.get('_migration_analysis_versions') or {}).get(version)
         if not row:
-            raise ValueError('Missing exact built-in body for Azure effective version '+version+' (selector '+prop(reference,'definitionVersion')+', catalog '+str(prop(definition,'version'))+')')
+            raise ValueError('Missing exact built-in body for selected version '+version+' (selector '+prop(reference,'definitionVersion')+', catalog '+str(prop(definition,'version'))+')')
         validate_version_payload(definition,row,version)
         _check_numeric_body(definition,row,version)
         return {**analysis_member_overlay(row),'id':definition['id']},origin

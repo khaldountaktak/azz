@@ -301,7 +301,7 @@ class FocusedInventory(Inventory):
         Never replace the base catalog payload (relocation uses separate evidence).
         Read failures leave affected references unresolved and block planning.
         """
-        from .providers.versions import analysis_definition,analysis_version_number,validate_version_payload,VERSION,verified_member_versions,analysis_version_value,selector_matches,version_key,NUMERIC_EFFECTIVE
+        from .providers.versions import analysis_definition,analysis_version_number,validate_version_payload,VERSION,verified_member_versions,analysis_version_value,selector_matches,version_key,NUMERIC_EFFECTIVE,PREVIEW_SELECTOR_STABLE_GRADUATION
         from .inventory import filename
         self.milestone('Resolve selected policy versions for analysis')
         if not hasattr(self.client,'definition_versions'):return
@@ -398,7 +398,7 @@ class FocusedInventory(Inventory):
                         recover_declared_version(d,key,selected,exc)
                         fetched+=1
                         v,origin=analysis_version_number(ref,d)
-                if origin!='CURRENT_CATALOG' and (v!=analysis_version_value(d) or origin=='LATEST_COMPATIBLE_DECLARED_EXACT_BODY' or (origin==NUMERIC_EFFECTIVE and prop(d,'version')!=v)):
+                if origin!='CURRENT_CATALOG' and (v!=analysis_version_value(d) or origin=='LATEST_COMPATIBLE_DECLARED_EXACT_BODY' or (origin in (NUMERIC_EFFECTIVE,PREVIEW_SELECTOR_STABLE_GRADUATION) and prop(d,'version')!=v)):
                     cache=d.setdefault('_migration_analysis_versions',{})
                     if v not in cache:
                         row=exact_body(d,key,v,numeric_effective=origin==NUMERIC_EFFECTIVE)

@@ -37,17 +37,18 @@ KINDS = {
 TYPES = {'policies':'Policy assignment','roles':'Role assignment','exemptions':'Policy exemption'}
 HEADERS = ['Resource type','Name','Operation','Source','Destination']
 LAYOUT = """<style>
-.operator .sequence{display:grid;gap:12px;margin-bottom:24px}
-.operator .step{border:1px solid #cbd9e7;border-left:4px solid #39769c;border-radius:9px;padding:14px;background:white;overflow-wrap:anywhere;min-width:0;scroll-margin-top:135px}
-.operator .step.move{border-left-color:#008276;background:#effaf7}
-.operator .facts{display:grid;grid-template-columns:1.1fr 1.75fr 1fr 1.45fr 1.45fr;gap:12px;font-size:14px}
-.operator .facts b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#48637c;margin:0 0 4px}
-.operator .step p{font-size:14px;margin:9px 0 0;color:#334f68}
-.operator .step summary{font-size:13px;color:#245894}
-.operator .step details{margin:8px 0 0;padding:0;border:0}
-.operator .step a{color:#155886}
-.operator .step:target{outline:3px solid #37aab9}
-@media(max-width:840px){.operator .facts{grid-template-columns:1fr 1fr}.operator .facts div:nth-child(2){grid-column:1/-1;grid-row:1}}
+.operator .sequence{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:24px}
+.operator .migration-operation{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd9e7;border-left:4px solid #39769c;border-radius:9px;padding:14px;background:white;overflow-wrap:break-word;min-width:0;scroll-margin-top:135px}
+.operator .migration-operation.move{border-left-color:#008276;background:#effaf7}
+.operator .migration-facts{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.75fr) minmax(0,1fr) minmax(0,1.45fr) minmax(0,1.45fr);gap:12px;font-size:14px}
+.operator .migration-facts > div{min-width:0;overflow-wrap:anywhere}.operator .migration-facts b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#48637c;margin:0 0 4px}
+.operator .migration-operation p{font-size:14px;margin:9px 0 0;color:#334f68}
+.operator .migration-operation summary{font-size:13px;color:#245894}
+.operator .migration-operation details{margin:8px 0 0;padding:0;border:0}
+.operator .migration-operation a{color:#155886}
+.operator .migration-operation:target{outline:3px solid #37aab9}
+@media(max-width:840px){.operator .migration-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.operator .migration-facts div:nth-child(2){grid-column:1/-1;grid-row:1}}
+@media(max-width:480px){.operator .migration-facts{grid-template-columns:minmax(0,1fr)}.operator .migration-facts div:nth-child(2){grid-column:auto;grid-row:auto}}
 </style>"""
 
 
@@ -195,7 +196,7 @@ def steps(s):
             note.append('Needed by '+', '.join(consumers[:2])+(' and '+str(len(consumers)-2)+' more' if len(consumers)>2 else '')+'.')
             if len(consumers)>2:evidence.extend(('Used by',v) for v in consumers)
         facts=[kind,name,verb,src,dest]
-        out+='<article id="step-'+e(oid)+'" class="step '+e(phase)+'"><div class="facts">'
+        out+='<article id="step-'+e(oid)+'" class="migration-operation '+e(phase)+'"><div class="migration-facts">'
         out+=''.join('<div><b>'+e(label)+'</b>'+e(value)+'</div>' for label,value in zip([oid+' · Resource type']+HEADERS[1:],facts))+'</div>'
         if note:out+='<p>'+e(' '.join(note))+'</p>'
         deps=o['depends_on']

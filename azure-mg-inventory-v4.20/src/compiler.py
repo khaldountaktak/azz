@@ -493,7 +493,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
     baseline_rules,baseline_unknown=expand(screen_rows(before_p,sub,old) if automatic else before_p,list(defs.values()))
     existing_keys={conflict_key(f,{}) for f in scan(baseline_rules)}
     originals={norm(v):k for k,v in replacements.items() if norm(v) in {norm(x['id']) for x in created}}
-    from .providers.versions import NUMERIC_EFFECTIVE
+    from .providers.versions import NUMERIC_EFFECTIVE,PREVIEW_SELECTOR_STABLE_GRADUATION
     for stage,policies in [('preparation',before_p+created),('destination',future['policies']+created)]:
         rules,unknown=expand(screen_rows(policies,sub,old if stage=='preparation' else new) if automatic else policies,list(defs.values())); findings=scan(rules)
         from collections import Counter
@@ -508,6 +508,19 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                     definition=rule['definition'],selector=rule['member_version'] or rule['version'],
                     effective=rule['resolved_version'],effect=rule['effect']))
         final_screen[stage]['numeric_effective_references']=effective_rows
+        # A stable catalog projection is distinct from an Azure-reported effective version.
+        graduated={}
+        for rule in rules:
+            if rule.get('version_resolution')==PREVIEW_SELECTOR_STABLE_GRADUATION:
+                row=dict(assignment=rule['assignment'],member=rule['member'],
+                         selector=rule['member_version'] or rule['version'],
+                         version=rule['resolved_version'])
+                graduated[tuple(row.values())]=row
+            if rule.get('initiative_version_resolution')==PREVIEW_SELECTOR_STABLE_GRADUATION:
+                row=dict(assignment=rule['assignment'],member='Initiative',
+                         selector=rule['version'],version=rule['resolved_initiative_version'])
+                graduated[tuple(row.values())]=row
+        if graduated:final_screen[stage]['preview_graduation_references']=list(graduated.values())
         for f in findings:
             f['pre_existing']=automatic and conflict_key(f,originals) in existing_keys
             if not f['pre_existing']: block('Exact '+stage+' conflict candidate '+f['id']+'; resolve configuration and review fresh plan.')
