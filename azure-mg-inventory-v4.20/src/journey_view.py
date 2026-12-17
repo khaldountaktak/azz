@@ -64,6 +64,8 @@ def steps(s):
     import uuid
     from collections import defaultdict
     from .inventory import prop
+    from .conflicts import expand
+    from .identity_access import REMEDIATION, PASSIVE
     bundle,plan=s.get('_report_context',({},{}))
     raw={o['id']:o for o in plan.get('operations',[])}
     ops=s['operations']
@@ -240,10 +242,32 @@ def steps(s):
                     if not o['depends_on']:note.append('Uses the existing definition at '+scope(ref)+'.')
                 evidence.append(('Definition',ref))
             identity=body.get('identity') or {}
-            if key(o.get('identity_type'))=='systemassigned':
-                note.append('Azure creates a system identity for '+name+'.')
-            elif key(o.get('identity_type'))=='userassigned':
-                note.append('Reuse identity · '+', '.join(x.split('/')[-1] for x in identity.get('userAssignedIdentities',{})))
+            identity_type=key(identity.get('type') or o.get('identity_type'))
+            source_assignments=[observed[key(x)] for x in old
+                                if '/policyassignments/' in key(x) and key(x) in observed]
+            rules,unresolved=expand(source_assignments,bundle.get('definitions') or [])
+            effects={r['effect'] for r in rules}
+            effect_names={'deployifnotexists':'DeployIfNotExists','modify':'Modify'}
+            remediation=', '.join(effect_names[x] for x in sorted(effects & REMEDIATION))
+            if identity_type=='systemassigned':
+                verb+=' + new system identity'
+                if remediation:
+                    note.append(remediation+' requires an identity to deploy or modify resources.')
+                note.append('Azure creates a new system-assigned identity for this new assignment. A system-assigned identity belongs to one assignment and cannot be transferred.')
+                if any(key((r.get('identity') or {}).get('type'))=='systemassigned' for r in source_assignments):
+                    note.append('The original identity stays attached to the original assignment while that assignment exists.')
+                note.append('The new principal ID is returned at creation; subsequent role grants target that principal.')
+                for r in source_assignments:
+                    pid=(r.get('identity') or {}).get('principalId')
+                    if pid:evidence.append(('Original assignment identity principal ID',pid))
+                for rule in rules:
+                    if rule['effect'] in REMEDIATION:
+                        evidence.append(('Identity required by',labels.get(key(rule['definition']),rule['definition'].rsplit('/',1)[-1])+' · '+effect_names[rule['effect']]))
+            elif identity_type=='userassigned':
+                note.append('Reuse existing user-assigned identity · '+', '.join(x.split('/')[-1] for x in identity.get('userAssignedIdentities',{}))+'. It is independent of the assignment; its principal ID does not change.')
+                evidence.extend(('Reused identity ID',x) for x in identity.get('userAssignedIdentities',{}))
+            elif effects and not unresolved and effects<=PASSIVE:
+                note.append('No new managed identity: the resolved effects ('+', '.join(sorted(effects))+') do not require remediation by an assignment identity.')
             if o.get('selector'):note.append('Version selector · '+o['selector'])
         elif k=='create-exemption':
             ref=props.get('policyAssignmentId','')
@@ -267,8 +291,23 @@ def steps(s):
                     scope_list=', '.join(reference_scopes[:3])
                     if len(reference_scopes)>3:scope_list+=' and '+str(len(reference_scopes)-3)+' more scopes'
                     note.append(str(len(remaining))+(' remaining reference at ' if len(remaining)==1 else ' remaining references at ')+scope_list+'. Existing assignments stay unchanged in this subscription plan.')
-                    if k=='create-policySetDefinitions' or not any('/policysetdefinitions/' in key(c) for c in remaining):
-                        note.append('To retire the original later, review and switch dependent initiatives and assignments at their existing scopes; verify coverage first.')
+                    direct_reference_ids={key(c) for c,d in (bundle.get('analysis',{}).get('definition_consumers',{}).get('links') or [])
+                                          if key(d)==key(place['source'])}
+                    # Member policies can have transitive consumers through an initiative.
+                    # Only propose replacing assignments that directly reference this definition.
+                    direct_assignments=[c for c in remaining if '/policyassignments/' in key(c)
+                                        and (k=='create-policySetDefinitions' or key(c) in direct_reference_ids
+                                             or key(prop(observed.get(key(c),{}),'policyDefinitionId'))==key(place['source']))]
+                    if direct_assignments:
+                        note.append('After the move — proposed consolidation (not included in this execution plan): replace the following assignment(s) at their existing scopes to reference '+name+' at '+dest+'.')
+                        for c in direct_assignments:
+                            assignment_name=labels.get(key(c),c.rsplit('/',1)[-1])
+                            evidence.append(('Proposed replacement assignment',assignment_name+' · '+scope(c)+' → '+name+' at '+dest+' · Original ID: '+c))
+                        previews=[labels.get(key(c),c.rsplit('/',1)[-1])+' at '+scope(c) for c in direct_assignments[:2]]
+                        note.append('; '.join(previews)+(' and '+str(len(direct_assignments)-2)+' more' if len(direct_assignments)>2 else '')+'.')
+                        note.append('Keep the same audience, parameters, versions and exemptions. Verify identity permissions and coverage before retiring the old assignment; descendants keep inheriting from their existing scope.')
+                    elif k=='create-policySetDefinitions' or not any('/policysetdefinitions/' in key(c) for c in remaining):
+                        note.append('To retire the original later, confirm its direct references and verify coverage before switching them.')
                 else:
                     note.append('Review remaining references before any source cleanup.')
             if place.get('target_candidate'):note.append('Optional after verification · publish at '+scope(place['target_candidate'])+'.')
