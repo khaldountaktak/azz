@@ -66,7 +66,7 @@ def review_panel(s, detailed=False):
         groups=review['groups'];n=review['distinct_entries'];phase=review['phase_counts'];retained=bool(groups) and all(x['origin']=='RETAINED_BASELINE' for x in groups)
         out+='<div class="review-card blocked"><h4>Policy compatibility check incomplete</h4><p>We could not verify every policy involved in '+('both the preparation and destination stages' if 'preparation' in phase and 'destination' in phase else 'the '+', '.join(phase)+' stage')+'. This is an analysis limitation, not a confirmed policy conflict.</p>'
         if groups:
-            out+='<p><strong>'+e(n)+' distinct unresolved diagnostic '+('entry' if n==1 else 'entries')+'</strong> across '+e(len({(g['assignment'],g['origin']) for g in groups}))+' affected assignment(s)'+'. '+e('All listed entries are from retained governance. Their interactions with new policies still need verification.' if retained else 'The groups below distinguish existing and newly applicable governance.')+'</p>'
+            out+='<p><strong>'+e(n)+' distinct unresolved diagnostic '+('entry' if n==1 else 'entries')+'</strong> across '+e(len({(g['assignment'],g['origin']) for g in groups}))+' affected assignment(s)'+'. '+e('All listed entries are from retained governance. Their interactions with new policies still need verification.' if retained else '')+'</p>'
         else:out+='<p>The detailed unresolved entries were not available in the snapshot. Treat this check as unresolved.</p>'
         out+='<p class="quiet">'+e(' · '.join(p.capitalize()+': '+str(c)+' reported entries' for p,c in phase.items()))+'. The original phase blockers remain in force.</p>'
         if groups:
@@ -88,12 +88,36 @@ def review_panel(s, detailed=False):
             if len(ordered)>len(shown):out+='<p class="quiet">'+e(len(ordered)-len(shown))+(' more assignments in the expandable breakdown below.' if detailed else ' more assignments in Review.')+'</p>'
             if detailed:
                 out+=disclosure('Exact reason and phase breakdown for every group',table(['Policy assignment','Origin','Reason','Selector','Reported effective version','Entries by phase','Sample members'],[(g['name'],g['origin'],g['reason'],g['selector'] or '—',g['effective_version'] or 'Not reported',', '.join(k+': '+str(v) for k,v in g['counts'].items()),', '.join(g['samples'])) for g in groups]))
-        if any('catalog' in g['reason'].lower() for g in groups):
+        if not detailed and groups:
+            out+='<p>Verify the published version and parameters for '+e(shown[0]['name'])+' before collecting a new snapshot.</p>'
+        elif any('catalog' in g['reason'].lower() for g in groups):
             out+='<p><strong>What to check next</strong></p><p>Open Evidence → Selected policy version collection. Look for the affected definition under version_read_evidence and unresolved. If Azure denied a read, request access to the version history. If the requested version is absent, ask the policy owner to verify the published versions. Keep the selector unchanged and replan once the evidence is available.</p>'
         else:
             out+='<p><strong>What to check next</strong></p><p>Open the breakdown and compare the affected rule, member parameters and version with the Azure assignment. Correct the missing or inconsistent evidence before collecting again.</p>'
-        if not detailed:out+=jump('Issues & preflight','Inspect affected policies')
+
         out+='</div>'
+    if not detailed:
+        findings=s.get('_report_context',({},{}))[1].get('resource_screening',{}).get('findings',[])
+        matched=set()
+        batches={}
+        for f in findings:
+            refs=[r['id'] for r in other if r['code']=='RESOURCE_RESTRICTION' and f['id'] in r['reason']]
+            if not refs:continue
+            matched.update(refs)
+            group=(f['assignment'],f['field'],tuple(f['allowed']))
+            batches.setdefault(group,[]).append(f)
+        other=[r for r in other if r['id'] not in matched]
+        for (assignment,field,allowed),items in batches.items():
+            rule=assignment.split('/')[-1]
+            values=', '.join(sorted({str(x['observed']) for x in items}))
+            out+='<div class="review-card blocked"><h4>'+e(rule)+' · '+str(len(items))+' affected resources</h4>'
+            out+='<p>'+e(rule)+' allows '+e(field)+' values '+e(', '.join(allowed))+'. Observed on '+e(s['subscription_name'])+' · '+e(values)+'. Future updates may be denied.</p>'
+            rows=[]
+            for x in items:
+                parts=x['resource'].split('/')
+                rows.append((parts[-2],parts[-1],x['observed'],', '.join(allowed),x['resource']))
+            out+=disclosure('Compare resources against '+rule,table(['Resource type','Name','Current '+field,'Allowed '+field,'Azure ID'],rows))
+            out+='<p>Confirm whether '+e(rule)+' applies to these resources before moving '+e(s['subscription_name'])+'.</p></div>'
     # Collapse identical coverage gaps in the summary only. Keep the
     # individual evidence and blockers in the exact phase breakdown.
     gaps={}
@@ -108,8 +132,8 @@ def review_panel(s, detailed=False):
     for r in other:
         if r in gaps.get(r.get('reason'),[]) and len(gaps[r['reason']])>1:continue
         out+='<div class="review-card blocked"><h4>'+e(r['title'])+' — '+e(r['object'])+'</h4><p>'+e(r['reason'])+'</p>'
-        if detailed:out+='<p>'+e(r['next_action'])+'</p>'
-        else:out+=jump('Issues & preflight','Review finding')
+        if r.get('next_action') and (detailed or r['code']=='POLICY_CONFLICT_CANDIDATE'):out+='<p>'+e(r['next_action'])+'</p>'
+
         out+='</div>'
     if not roots and not s['raw_blocker_count']:out+='<p>No blocking findings from the supported checks. Live validation and global approval are still required.</p>'
     if s['raw_blocker_count'] and not roots:out+='<div class="review-card blocked">The plan is blocked; detailed root findings are unavailable. Inspect the raw blockers in Review.</div>'
@@ -118,18 +142,38 @@ def review_panel(s, detailed=False):
 
 
 def render(s):
-    h=s['hierarchy'];ready=s['status']=='READY_FOR_DRY_RUN';status='Ready to rehearse (not ready for live migration)' if ready else 'Decisions needed' if s['status']=='DECISION_REQUIRED' else 'Stop — unresolved findings';out=CSS+'<div class="operator"><p class="eyebrow">Migration overview</p><p class="lead">Move <strong>'+e(s['subscription_name'])+'</strong> to its new Management Group, while preserving the governance it needs.</p>'
-    if s['synthetic']:out+='<p class="quiet"><strong>Synthetic demonstration</strong> · No live Azure data.</p>'
     from .inventory_view import CSS as INVENTORY_CSS,route_view,inventory_view
-    out=INVENTORY_CSS+out+route_view(s)
-    out+='<div class="result-band '+('ready' if ready else '')+'"><strong>'+e(status)+'</strong><p>Read-only planning. '+('Candidate sequence passed the supported offline checks.' if ready else 'The plan contains proposed changes, but cannot be rehearsed as ready until the remaining blockers are resolved.' if s['raw_blocker_count'] else 'Review required before rehearsal.')+' Live Azure execution is disabled.</p><div class="metrics">'+''.join('<div><strong>'+e(v)+'</strong><small>'+e(k)+'</small></div>' for k,v in [('Candidate operations',len(s['operations'])),('Blocking checks',s['raw_blocker_count']),('Exceptional choices',len(s['decisions']))])+'</div></div>'
-    if s['raw_blocker_count'] or s['decisions']:out+=jump('Issues & preflight','Review remaining checks')
-    out+=inventory_view(s)
+    from .journey_view import render_journey,cleanup_view
+    h=s['hierarchy']
+    src=(h['source_path'] or [s['source']])[-1]
+    dst=(h['target_path'] or [s['target']])[-1]
+    sub=s['subscription_name']
+    ready=s['status']=='READY_FOR_DRY_RUN'
+    out=CSS+INVENTORY_CSS+'<div class="operator"><p class="lead"><strong>'+e(sub)+'</strong> · '+e(src)+' → '+e(dst)+'</p>'
+    if s['synthetic']:out+='<p class="quiet"><strong>Synthetic demonstration</strong> · No live Azure data.</p>'
+    out+='<div class="result-band '+('ready' if ready else '')+'"><strong>'
+    if ready:out+='Ready for offline rehearsal only'
+    elif s['status']=='DECISION_REQUIRED':out+='Decision required'
+    else:out+='On hold · '+e(s['status'].replace('_',' ').lower())
+    out+='</strong> · '+str(len(s['operations']))+' proposed operations · No Azure writes'
+    if s['root_issues']:
+        first=s['root_issues'][0]
+        out+='<p>'+e(first['title'])+' · '+e(first['object'])+'</p>'
+    if s['raw_blocker_count'] or s['decisions']:
+        out+='<a style="display:block;color:inherit" href="#review">See section 04 · '+str(s['raw_blocker_count'])+' blocking checks · '+str(len(s['decisions']))+' decisions</a>'
+    out+='</div>'+route_view(s)+inventory_view(s)
+    if any(x['before'] or x['incoming'] or x['expected'] for x in s['governance']):out+=table(['Assignment type','Today','Retained','Lost without action','Incoming','Projected total'],
+               [(x['kind'],x['before'],x['retained'],x['lost'],x['incoming'],x['expected']) for x in s['governance'] if x['before'] or x['incoming'] or x['expected']])
     losses=sum(x.get('accepted_loss',0) for x in s['governance'])
     if losses:out+='<div class="review-card blocked"><strong>'+str(losses)+' explicitly accepted governance losses.</strong> Review these exceptions and their recorded evidence before any future execution.</div>'
     if s['recorded_decisions']:out+=disclosure('Recorded exceptional choices ('+str(len(s['recorded_decisions']))+')',table(['Action','Object / role','Reviewer','Recorded justification (not proof of authorization)'],[(x['action'],x['role'],x['reviewer'],x['rationale']) for x in s['recorded_decisions']]))
-    from .journey_view import render_journey
     out+=render_journey(s)
-    out+='<h3>04 / What still needs attention?</h3>'+review_panel(s)
-    out+='<h3>05 / Before any real execution</h3><p>One global change approval, a fresh inventory, effective write and return permissions, policy/workload validation, GitOps coordination and recovery readiness.</p>'+disclosure('Complete go/no-go checklist', '<ul class="checklist">'+''.join('<li><strong>'+e(k)+'</strong> — '+e(v)+'</li>' for k,v in s['checks'])+'</ul>')+'<p class="quiet">Rehearsal: '+e(s.get('rehearsal') or 'Not available')+' · Actual execution and automatic rollback are disabled.</p>'+jump('Evidence','Open technical plan and evidence')+'</div>'
-    return out
+    out+='<h3 id="review" style="scroll-margin-top:145px">04 / '+('Rehearse the move to ' if ready else 'Resolve before moving to ')+e(dst)+'</h3>'
+    if ready:
+        out+='<p>Check the '+str(len(s['operations']))+' proposed operations for '+e(sub)+' against the saved plan from '+e(s['snapshot_timestamp'])+'.</p>'
+        if not s.get('historical'):
+            out+='<pre>python3 main.py apply --plan &quot;'+e(s.get('_plan_path','saved-plan.json'))+'&quot; --dry-run</pre>'
+    else:
+        out+=review_panel(s)
+    out+=jump('Issues & preflight','Open checks for '+sub)+cleanup_view(s)
+    return out+'</div>'

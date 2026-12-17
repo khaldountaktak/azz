@@ -74,9 +74,8 @@ def render_inventory(s):
         if title:body=body.replace('<span class="layer-name">','<span class="tree-tag">'+title+'</span><span class="layer-name">',1)
         children=''.join(draw(k,seen+(key,)) for k in kids[key]);return '<div class="tree-unit '+e(group)+'">'+body+('<div class="tree-children">'+children+'</div>' if children else '')+'</div>'
     tree=''.join(draw(k) for k in roots);fork=any(len(v)>1 for v in kids.values()) or len(roots)>1
-    out=CSS+TREE_CSS+'<div class="layer-inventory"><h3>02 / Governance inventory</h3><p>Explore the hierarchy. Open any box to see the policies and access assigned directly at that level. Shared ancestors appear once.</p><div class="tree-legend"><span>Observed parent link</span><span class="future">Proposed attachment</span><span class="source">Source</span><span class="target">Destination</span></div>'
+    out=CSS+TREE_CSS+'<div class="layer-inventory"><h3>02 / Governance inventory</h3><p>'+e(s['subscription_name'])+' inherits assignments along the solid path today. Follow the dotted link to see its proposed parent.</p><div class="tree-legend"><span>Observed parent link</span><span class="future">Proposed attachment</span><span class="source">Source</span><span class="target">Destination</span></div>'
     if len(roots)>1:out+='<p class="quiet">The visible paths are disconnected; no unverified shared parent is drawn.</p>'
-    if fork:out+='<p class="quiet">Scroll sideways on a narrow screen to explore both branches.</p>'
     out+='<div class="inventory-tree '+('fork' if fork else '')+'"><div class="tree-root"><div class="tree-roots">'+tree+'</div></div></div>'
     remaining=[x for x in layers if x['scope'] not in placed]
     if remaining:out+='<details class="tree-context"><summary>Other observed scopes (not connected without evidence)</summary>'+''.join(node(x) for x in remaining)+'</details>'

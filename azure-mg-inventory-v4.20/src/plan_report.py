@@ -113,6 +113,8 @@ def render_plan_report(path,b,result,snapshot,historical=False):
     summary=operator_summary(b,result,compliance=data['compliance'])
     from .operator_view import CSS,review_panel
     summary['historical']=historical
+    summary['_plan_path']=str(snapshot/'saved-plan.json')
+    summary['_report_context']=(b,result)
     issues=CSS+'<div class="operator"><p class="eyebrow">Review summary</p>'+review_panel(summary,detailed=True)+numeric_version_review(result)+'</div>'+comparison_html+render_questions(result)+fold('Detailed phase checks, diagnostics and preflight evidence',issues)
     from .layer_view import technical_inventory
     evidence=STYLE+fold('Technical plan, exact operations and rehearsal',plan)+fold('Additional inventory: referenced templates and workload context',technical_inventory(summary['inventory']))+evidence

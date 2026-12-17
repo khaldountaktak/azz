@@ -14,214 +14,248 @@ CSS='''<style>
 .operator .dep-flow summary{color:#245894;cursor:pointer}
 </style>'''
 
-POLICY_DEPS={'create-policyDefinitions','create-policySetDefinitions','create-policy-definition-version','create-initiative-version'}
-ROLE_KINDS={'extend-role-assignable-scopes','create-role-definition','create-role-assignment','retire-role-assignment'}
-
 def fold(title, body):
     return '<details><summary>'+e(title)+'</summary>'+body+'</details>'
 
 def row(tag,title,desc,kind='keep',detail=''):
     return '<div class="journey-action"><div class="action-title"><span class="tag '+e(kind)+'">'+e(tag)+'</span>'+e(title)+'</div><p>'+e(desc)+'</p>'+detail+'</div>'
 
-def limited(rows, limit=5):
-    if not rows:return ''
-    return ''.join(rows[:limit])+(fold('Show '+str(len(rows)-limit)+' more', ''.join(rows[limit:])) if len(rows)>limit else '')
-
-def card(title,body):return '<div class="journey-card"><h5>'+e(title)+'</h5>'+body+'</div>'
-
-def stage(n,title,why,body):return '<div class="journey-stage"><span class="step-number">'+str(n)+'</span><div><h4>'+e(title)+'</h4><p class="why">'+e(why)+'</p>'+body+'</div></div>'
-
-def op_table(ops):
-    return table(['Step','Action','Object','Scope','Details','Depends on'],[(o['id'],o['action'],o['object'],o['scope'],o['detail'],', '.join(o['depends_on']) or '—') for o in ops])
-
-# Each operation appears once, including definitions shared by multiple assignments.
-PURPOSE={
-    'create-policyDefinitions': 'Make the rule available after the subscription leaves its current parent.',
-    'create-policySetDefinitions': 'Group the required rules so an assignment can apply them together.',
-    'create-policy-definition-version': 'Restore the rule history needed by version selectors.',
-    'create-initiative-version': 'Restore the initiative history before assigning a selected version.',
-    'create-policy-assignment': 'Apply the rule locally so coverage can continue after the move.',
-    'create-exemption': 'Keep the approved exception linked to the applicable assignment.',
-    'extend-role-assignable-scopes': 'Add this subscription to the shared role. Its permissions stay the same. This requires role owner approval and grants no access by itself.',
-    'create-role-definition': 'Make the custom permissions available for assignment on this subscription.',
-    'create-role-assignment': 'Give the intended principal access at the planned scope.',
-    'retire-role-assignment': 'Remove the old local grant only after its replacement is verified and approved.',
+# Labels describe the actual request, independently of its business purpose.
+KINDS = {
+    'create-policyDefinitions': ('Policy definition', 'Create'),
+    'create-policySetDefinitions': ('Initiative', 'Create'),
+    'create-policy-definition-version': ('Policy version', 'Publish'),
+    'create-initiative-version': ('Initiative version', 'Publish'),
+    'create-policy-assignment': ('Policy assignment', 'Assign'),
+    'create-role-definition': ('Custom role', 'Create'),
+    'extend-role-assignable-scopes': ('Custom role', 'Extend scope'),
+    'create-role-assignment': ('Role assignment', 'Grant'),
+    'retire-role-assignment': ('Role assignment', 'Retire'),
+    'create-exemption': ('Policy exemption', 'Restore'),
+    'move-subscription': ('Subscription', 'Move'),
 }
+TYPES = {'policies':'Policy assignment','roles':'Role assignment','exemptions':'Policy exemption'}
+HEADERS = ['Resource type','Name','Operation','Source','Destination']
+LAYOUT = """<style>
+.operator .sequence{display:grid;gap:12px;margin-bottom:24px}
+.operator .step{border:1px solid #cbd9e7;border-left:4px solid #39769c;border-radius:9px;padding:14px;background:white;overflow-wrap:anywhere;min-width:0;scroll-margin-top:135px}
+.operator .step.move{border-left-color:#008276;background:#effaf7}
+.operator .facts{display:grid;grid-template-columns:1.1fr 1.75fr 1fr 1.45fr 1.45fr;gap:12px;font-size:14px}
+.operator .facts b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#48637c;margin:0 0 4px}
+.operator .step p{font-size:14px;margin:9px 0 0;color:#334f68}
+.operator .step summary{font-size:13px;color:#245894}
+.operator .step details{margin:8px 0 0;padding:0;border:0}
+.operator .step a{color:#155886}
+.operator .step:target{outline:3px solid #37aab9}
+@media(max-width:840px){.operator .facts{grid-template-columns:1fr 1fr}.operator .facts div:nth-child(2){grid-column:1/-1;grid-row:1}}
+</style>"""
 
-def dependency_steps(prep):
-    if not prep:
-        return '<p>No preparation changes in this plan. Check any unresolved items before moving.</p>'
-    # Keep the saved order. Only collapse consecutive operations with the
-    # same purpose, never move an action ahead of its prerequisites.
-    users={o['id']:[] for o in prep}
-    if len(users)!=len(prep):
-        return '<p class="journey-warning">Duplicate steps prevent reliable ordering. Review the plan before proceeding.</p>'
+
+def key(v):
+    return str(v or '').rstrip('/').lower()
+
+
+def owner(rid):
+    return key(rid).split('/providers/microsoft.authorization/')[0]
+
+
+def steps(s):
+    import uuid
+    from collections import defaultdict
+    from .inventory import prop
+    bundle,plan=s.get('_report_context',({},{}))
+    raw={o['id']:o for o in plan.get('operations',[])}
+    ops=s['operations']
+    index={o['id']:o for o in ops}
+    names={key(n['id']):n.get('name') for n in bundle.get('topology') or []}
+    h=s['hierarchy']
+    for side in ('source','target'):
+        names.update(zip(map(key,h.get(side+'_ids',[])),h.get(side+'_path',[])))
+    sub='/subscriptions/'+key(s['subscription'])
+    names[sub]=s['subscription_name']
+
+    def scope(r):
+        base=owner(r)
+        if base.startswith(sub+'/'):
+            return 'Subscription · '+names[sub]+' / '+r[len(sub)+1:len(base)]
+        if not base:return 'Azure built-in' if key(r).startswith('/providers/microsoft.authorization/policy') else 'Scope unavailable'
+        prefix='MG · ' if '/managementgroups/' in base else 'Subscription · ' if base.startswith('/subscriptions/') else ''
+        return prefix+(names.get(base) or base.split('/')[-1])
+
+    origins=defaultdict(list)
+    def link(old,new):
+        if not isinstance(new,str) or not old or key(new) in ('','/'):return
+        if key(old) not in map(key,origins[key(new)]):origins[key(new)].append(old)
+    for field in ('source_replacements','replacement_assignments','role_remaps'):
+        for old,new in plan.get(field,{}).items():link(old,new)
+    for j in s.get('journey',[]):link(j['object_id'],j.get('replacement_id'))
+    for role in bundle.get('roles',[]):
+        # Same deterministic identifier as compiler.py for cloned custom roles.
+        guid=uuid.uuid5(uuid.NAMESPACE_URL,key(role['id'])+'|'+('/subscriptions/'+s['subscription']))
+        link(role['id'],sub+'/providers/Microsoft.Authorization/roleDefinitions/'+str(guid))
+    placement={key(x['replacement']):x for x in s.get('definition_placement',[])}
+    for x in placement.values():link(x['source'],x['replacement'])
+    labels={key(x['id']):prop(x,'displayName') or prop(x,'roleName') or x['id'].split('/')[-1]
+            for x in (bundle.get('definitions') or [])+(bundle.get('roles') or [])}
+    labels.update({key(j['object_id']):j['name'] for j in s.get('journey',[])})
+    labels.update({key(o['resource_id']):o['object'] for o in ops})
+    users=defaultdict(list)
+    for o in ops:
+        if o['kind']!='move-subscription':
+            for dep in o['depends_on']:users[dep].append(o['id'])
     seen=set()
-    batches=[]
-    for o in prep:
+    phase=None
+    explained=set()
+    out=''
+    for o in ops:
+        k=o['kind']
+        oid=o['id']
+        rid=o['resource_id']
+        request=raw.get(oid,{})
+        body=request.get('body') or {}
+        props=body.get('properties',{})
+        kind,verb=KINDS.get(k,(k,o['action']))
+        name=o['object']
+        base=key(rid).split('/versions/')[0]
+        old=origins[key(rid)] or origins[base]
+        place=placement.get(base,{})
+        src=', '.join(dict.fromkeys(scope(x) for x in old)) or 'Origin absent from snapshot'
+        dest=scope(rid)
+        note=[]
+        evidence=[]
+        if o['phase']!=phase:
+            phase=o['phase']
+            title={'prepare':'Before the move','move':'Change the parent group','post-move':'After the move'}.get(phase,phase)
+            out+='<h4>'+e(title)+'</h4>'
+        if k=='create-role-definition' and old:
+            name=labels.get(key(old[0]),old[0].split('/')[-1])+' → '+name
+        if k=='move-subscription':
+            name=names[sub]
+            src='MG · '+((h['source_path'] or [s['source']])[-1])
+            dest='MG · '+((h['target_path'] or [s['target']])[-1])
+            note.append('Only the parent of '+name+' changes. Its resources stay in their current regions.')
+            if s['status']!='READY_FOR_DRY_RUN':note.append('On hold pending the findings in section 04.')
+        elif k=='extend-role-assignable-scopes':
+            src=scope(rid)
+            dest=scope(sub)
+            note.append('Keep '+name+' at '+src+'. Add '+names[sub]+' to its assignable scopes. This grants nobody access.')
+            evidence.append(('Current scopes',', '.join((o.get('scope_extension') or {}).get('before_scopes',[]))))
+        elif k=='retire-role-assignment':
+            original=request.get('rollback',{}).get('body',{}).get('properties',{})
+            name=labels.get(key(original.get('roleDefinitionId')),next((index[d]['object'] for d in o['depends_on'] if d in index),name))
+            src=scope(rid)
+            dest='Removed from '+src
+            note.append('Verify replacement access for '+str(original.get('principalId') or 'the original recipient')+' before removal.')
+        elif k=='create-role-assignment':
+            binding=o.get('principal_binding')
+            recipient=('managed identity of '+index.get(binding,{}).get('object',binding)+' ('+binding+')' if binding else
+                       (o.get('principal_type') or 'Principal')+' · '+str(props.get('principalId') or o['detail']))
+            note.append('Recipient · '+recipient+'.')
+            if o.get('condition_retained'):note.append('Keep the existing access condition.')
+            if o.get('identity_choice') in (GRANT,PROPOSE):
+                note.append('Additional remediation rights require security approval.')
+                if not old:src='New grant for remediation'
+            if old and binding:note.append('The role is carried over to the replacement identity.')
+        elif k=='create-policy-assignment':
+            ref=props.get('policyDefinitionId','')
+            if ref:
+                policy=labels.get(key(ref),ref.split('/')[-1])
+                if policy!=name:note.append('Applies '+policy+' to '+dest+'.')
+                if not o['depends_on']:note.append('Uses the existing definition at '+scope(ref)+'.')
+                evidence.append(('Definition',ref))
+            identity=body.get('identity') or {}
+            if key(o.get('identity_type'))=='systemassigned':
+                note.append('Azure creates a system identity for '+name+'.')
+            elif key(o.get('identity_type'))=='userassigned':
+                note.append('Reuse identity · '+', '.join(x.split('/')[-1] for x in identity.get('userAssignedIdentities',{})))
+            if o.get('selector'):note.append('Version selector · '+o['selector'])
+        elif k=='create-exemption':
+            ref=props.get('policyAssignmentId','')
+            note.append('Exempts '+dest+' from '+labels.get(key(ref),ref.split('/')[-1])+'.')
+            if props.get('expiresOn'):note.append('Expires '+props['expiresOn'])
+        elif '/versions/' in key(rid):
+            name=labels.get(base,name)+' · '+rid.split('/')[-1]
+            evidence.append(('Version',rid.split('/')[-1]))
+        elif place:
+            verb={'SHARE':'Create shared definition','RELOCATE':'Stage a copy','DUPLICATE':'Copy'}.get(place['strategy'],verb)
+            context=(place['strategy'],src,dest,place['reason'])
+            if context not in explained:
+                out+='<p><strong>'+e(src)+' → '+e(dest)+'</strong> · '+e(place['reason'])+'</p>'
+                explained.add(context)
+            evidence.append(('Placement rationale',place['reason']))
+            if place.get('target_candidate'):note.append('Optional after verification · publish at '+scope(place['target_candidate'])+'.')
+            evidence.extend(('Other consumer',c) for c in place.get('consumers',[]))
+            evidence.extend(('Check',c) for c in place.get('checks',[]))
+        if k=='create-policySetDefinitions':
+            members=props.get('policyDefinitions') or []
+            if members:note.append('Groups '+str(len(members))+' rules in '+name+'.')
+        if o.get('version') and '/versions/' not in key(rid):note.append('Version · '+str(o['version']))
+        if users[oid]:
+            consumers=[d+' ('+index[d]['object']+')' for d in users[oid]]
+            note.append('Needed by '+', '.join(consumers[:2])+(' and '+str(len(consumers)-2)+' more' if len(consumers)>2 else '')+'.')
+            if len(consumers)>2:evidence.extend(('Used by',v) for v in consumers)
+        facts=[kind,name,verb,src,dest]
+        out+='<article id="step-'+e(oid)+'" class="step '+e(phase)+'"><div class="facts">'
+        out+=''.join('<div><b>'+e(label)+'</b>'+e(value)+'</div>' for label,value in zip([oid+' · Resource type']+HEADERS[1:],facts))+'</div>'
+        if note:out+='<p>'+e(' '.join(note))+'</p>'
         deps=o['depends_on']
-        if not set(deps)<=seen:
-            return '<p class="journey-warning">The preparation order could not be verified. Review the exact dependencies below.</p>'
-        for d in deps:users[d].append(o['id'])
-        key=(o['kind'],bool(deps),bool(o.get('principal_binding')),o.get('identity_choice'),str(o.get('identity_type') or 'none').lower())
-        if not batches or batches[-1][0]!=key or any(d in batches[-1][1] for d in deps):
-            batches.append((key,{}))
-        batches[-1][1][o['id']]=o
-        seen.add(o['id'])
-    refs={o['id']:str(i)+' · '+o['action']+' — '+o['object'] for i,o in enumerate(prep,1)}
-    def links(label,ids):
-        if not ids:return ''
-        return '<p class="small"><strong>'+label+'</strong></p><ul>'+''.join('<li>'+e(refs[d])+'</li>' for d in ids)+'</ul>'
-    def explain(o):
-        binding=o.get('principal_binding')
-        note=('The new managed identity comes from '+refs[binding]+'.') if binding in refs else ''
-        if o.get('condition_retained'): note+=' Keep the existing access condition.'
-        return ('<div class="dep-object"><strong>'+e(refs[o['id']])+'</strong><p>'+e(o['scope'])+'</p>'+
-                ('<p>'+e(note)+'</p>' if note else '')+
-                links('Requires',o['depends_on'])+links('Needed next by',users[o['id']])+'</div>')
-    positions={o['id']:i for i,o in enumerate(prep,1)}
-    byid={o['id']:o for o in prep}
-    parts=[]
-    for (kind,dependent,bound,choice,identity_type),rows in batches:
-        batch=list(rows.values())
-        start=positions[batch[0]['id']]
-        number='Operation '+str(start) if len(batch)==1 else 'Operations '+str(start)+'–'+str(start+len(batch)-1)
-        title=batch[0]['action']
-        why=PURPOSE.get(kind,'Review the proposed change and its scope.')
-        required=list(dict.fromkeys(d for o in batch for d in o['depends_on']))
-        if kind=='create-policy-assignment':
-            if not dependent:
-                title='Assign existing definitions'
-                why='These definitions are already available. No creation is required before assigning them.'
-            else:
-                title='Assign newly prepared rules'
-                why='These assignments use definitions or initiatives prepared earlier in this plan.'
-            if identity_type=='systemassigned':
-                why+=' Remediation requires access. Azure creates one system-assigned identity per replacement assignment.'
-            elif identity_type=='userassigned':
-                why+=' Reuse the existing user-assigned identity.'
-            else:
-                why+=' No new managed identity is planned.'
-        if kind=='create-role-assignment':
-            if bound:
-                title='Grant access to new policy identities'
-                why='The policy assignment must create the identity before it can receive this access.'
-            else:
-                title='Preserve access for existing principals'
-                why='The recipients already exist. These grants do not need a new policy identity.'
-                if dependent:why+=' First prepare the required role or scope.'
-        if choice=='RECREATE_WITHOUT_NEW_GRANTS':
-            why+=' No new permissions are planned. Remediation may fail.'
-        elif choice in (GRANT,PROPOSE) and kind=='create-role-assignment':
-            title='New access for remediation'
-            why='These permissions were not observed on the previous identity. Verify least privilege and obtain security approval before granting them.'
-        def describe(ids):
-            names=['#'+str(positions[d])+' '+byid[d]['object'] for d in ids[:2]]
-            return e(', '.join(names)+(' and '+str(len(ids)-2)+' more' if len(ids)>2 else ''))
-        next_ids=list(dict.fromkeys(d for o in batch for d in users[o['id']]))
-        body='<p>'+e(why)+'</p><p><strong>'+describe(list(rows))+'</strong></p>'
-        if required:body+='<p class="small">Requires '+describe(required)+'</p>'
-        if next_ids:body+='<p class="small">Needed by '+describe(next_ids)+'</p>'
-        body+=fold('View each operation and its scope', ''.join(map(explain,batch)))
-        parts.append(card(number+' · '+title,body))
-    return '<div class="dep-flow">'+''.join(parts)+'</div>'
+        if deps:
+            links=', '.join('<a href="#step-'+e(d)+'">'+e(d)+'</a>' if d in seen else e(d)+' (missing or out of order)' for d in deps)
+            out+=('<p>Requires '+links+'</p>' if len(deps)<=5 else fold('Requires '+str(len(deps))+' operations',links))
+        evidence=[('Original ID',x) for x in old]+[('Request target',rid)]+evidence
+        out+=fold('Azure identifiers and checks',table(['Field','Value'],evidence))+'</article>'
+        seen.add(oid)
+    return out
+
 
 def render_journey(s):
-    ops=s['operations']; changes=s.get('journey',[]);byid={o['id']:o for o in ops};sub=s['subscription_name'];h=s['hierarchy'];source=h['source_path'][-1] if h['source_path'] else s['source'];target=h['target_path'][-1] if h['target_path'] else s['target'];ready=s['status']=='READY_FOR_DRY_RUN';prep=[o for o in ops if o['phase']=='prepare'];move=[o for o in ops if o['phase']=='move'];post=[o for o in ops if o['phase']=='post-move']
-    status='Ready for offline rehearsal only.' if ready else 'On hold. Review the outstanding checks in section 4.'
-    out=CSS+'<h3>03 / How will we get there?</h3><p><strong>'+e(status)+'</strong> The proposal moves '+e(sub)+' from '+e(source)+' to '+e(target)+'. No changes have been made in Azure.</p><div class="journey">'
-    # Keep/reuse/inherit are explicitly no-write. Pair a reused destination assignment
-    # with its source obligation so it is not shown as an additional independent action.
-    keep=[x for x in changes if x['action']=='KEEP'];reuse=[x for x in changes if x['action']=='REUSE'];covered={x['replacement_id'] for x in reuse if x['replacement_id']};incoming=[x for x in changes if x['action']=='INHERIT' and x['object_id'].lower().rstrip('/') not in covered]
-    counts=Counter(x['kind'] for x in keep);labels={'policies':'policy assignments','roles':'access grants','exemptions':'exemptions'}
-    retained=', '.join(str(v)+' '+labels.get(k,k) for k,v in counts.items())
-    body=card('Keep what already applies', '<p>'+e(('The plan retains '+retained+'. ') if keep else 'No retained assignments are recorded in the plan. ')+'Keep the assignments classified as unchanged; replacement exceptions appear below.</p>'+ (fold('See retained assignments',table(['Object','Scope'],[(x['name'],x['scope']) for x in keep])) if keep else ''))
-    if reuse:
-        body+=card('Reuse matching destination governance',limited([row('Reuse',x['name'],'Already covered by '+(x['replacement_name'] or 'a matching assignment')+' at '+(x['replacement_scope'] or 'the destination')+'. No write.',detail=fold('Why this match was selected','<p>'+e(x['reason'])+'</p>')) for x in reuse]))
-    if incoming:
-        body+=card('Inherit additional destination governance',limited([row('Inherit',x['name'],'The assignment stays at '+x['scope']+' and applies to '+sub+' after the move. No write.',detail=fold('Planning evidence','<p>'+e(x['reason'])+'</p>')) for x in incoming]))
-    out+=stage(1,'What stays in place?',str(len(keep))+' retained · '+str(len(reuse))+' covered by existing assignments · '+str(len(incoming))+' newly inherited. These need no write.',fold('Review existing and inherited coverage',body))
-    # Link real dependency IDs to the policy assignment they serve. The exact
-    # chronological order stays in the detailed plan; grouping is explanatory.
-    def ancestors(op):
-        found=set();stack=list(op['depends_on'])
-        while stack:
-            k=stack.pop()
-            if k in found or k not in byid:continue
-            found.add(k);stack.extend(byid[k]['depends_on'])
-        return found
-    policies=[o for o in prep if o.get('kind')=='create-policy-assignment'];covered_deps=set();cards=[]
-    for o in policies:
-        ids=ancestors(o);deps=[x for x in prep if x['id'] in ids and x.get('kind') in POLICY_DEPS];covered_deps.update(x['id'] for x in deps)
-        n=Counter(x['action'] for x in deps);origin=next((x for x in changes if x.get('operation')==o['id']),None);scope=o['scope'].replace('Migrating subscription',sub,1);why=('This rule is currently assigned at '+origin['scope']+'. ' if origin else '')+'Create its replacement on '+scope+' so the rule remains applicable after the move.'
-        if o.get('selector'):why+=' Keep its existing version selection ('+str(o['selector'])+').'
-        if o.get('identity_type') and str(o['identity_type']).lower()!='none':why+=' '+('Create its replacement system-assigned identity' if str(o['identity_type']).lower()=='systemassigned' else 'Preserve its planned managed identity configuration')+'; see the access details for grants.'
-        detail=''
-        if deps:
-            detail='<p class="small">Prepare first: '+e(', '.join(str(v)+' '+{'Create custom policy definition':'policy definition(s)','Create initiative':'initiative(s)','Restore policy version':'policy version(s)','Restore initiative version':'initiative version(s)'}.get(k,k.lower()) for k,v in n.items()))+'.</p>'+fold('See required definitions and versions',op_table(deps))
-        cards.append(row('Create',o['object'],why,'create',detail))
-    if cards:body=card('Restore missing policy assignments',limited(cards))
-    else:body='<p>No policy-assignment creation has been compiled.</p>'
-    other=[o for o in prep if o.get('kind') in POLICY_DEPS and o['id'] not in covered_deps or o.get('kind')=='create-exemption']
-    if other:body+=card('Other governance preparation',limited([row('Prepare',o['object'],o['action']+' at '+o['scope']+('. '+o['detail'] if o['detail'] else '')+'.','create') for o in other]))
-    uncompiled=[x for x in changes if x['kind']=='policies' and x['action'] in ('RECREATE','REMAP','REPLACE') and not x.get('operation')]
-    if uncompiled:body+=card('Still to be resolved',limited([row('Pending',x['name'],'A preservation strategy is proposed, but no linked assignment operation is available. See the remaining checks.','review') for x in uncompiled]))
-    policy_detail=body
-    body='';roles=[o for o in prep if o.get('kind') in ROLE_KINDS];access={x['operation']:x for x in s['access_changes'] if x['operation']!='None — inheritance'};role_rows=[]
-    for o in roles:
-        ac=access.get(o['id']);binding=o.get('principal_binding');identity=byid.get(binding,{}).get('object') if binding else None
-        if o['kind']=='create-role-assignment':
-            who='the new managed identity of '+(identity or 'the replacement policy') if binding else ('the same '+str((ac or {}).get('principal_type') or o.get('principal_type') or 'principal').lower() if ac else 'the planned '+str(o.get('principal_type') or 'principal').lower())
-            text='Grant this role to '+who+' on '+o['scope'].replace('Migrating subscription',sub,1)+'.'
-            if o.get('condition_retained'):text+=' Keep the assignment condition.'
-            if ac and ac['action']=='New remediation access':text+=' New access requires security approval.'
-            elif ac:text+=' Keep the original grant at '+ac['source_scope']+' through verification. See source cleanup below.'
-            if not binding and o.get('detail'):text+=' '+o['detail']
-            role_rows.append(row('Grant',o['object'],text,'create',fold('Exact proposed operation',op_table([o]))))
-        elif o['kind']=='extend-role-assignable-scopes':
-            ext=o.get('scope_extension') or {}
-            role_rows.append(row('Extend scope',o['object'],'Keep the existing role and all its permissions. Add only '+sub+' to its assignable scopes, before the move. No new role definition or grant is created by this update. Shared role owner approval is required.','review',fold('Before and after assignable scopes',table(['Before','After'],[(' ; '.join(ext.get('before_scopes',[])),' ; '.join(ext.get('after_scopes',[])))])+op_table([o]))))
-        else:role_rows.append(row('Prepare' if o['kind']=='create-role-definition' else 'Retire',o['object'],o['action']+' at '+o['scope']+'.'+(' Only after the verified replacement and required authorization.' if o['kind']=='retire-role-assignment' else ''),'review' if o['kind']=='retire-role-assignment' else 'create',fold('Exact proposed operation',op_table([o]))))
-    if role_rows:body+=card('Proposed privileged access changes and other grants',limited(role_rows))
-    if not roles:body+='<p>No access-grant write has been compiled.</p>'
-    inherited=[x for x in s['access_changes'] if x['operation']=='None — inheritance']
-    if inherited:body+=fold('Inherited administrative access (no write)',table(['Role','Assignment stays at','Applies to'],[(x['role'],x['assignment_scope_after'],x['pilot_coverage']) for x in inherited]))
-    otherprep=[o for o in prep if o.get('kind') not in POLICY_DEPS|ROLE_KINDS|{'create-policy-assignment','create-exemption'}]
-    if otherprep:body+=card('Additional preparation',limited([row('Prepare',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in otherprep]))
-    flow=dependency_steps(prep)
-    placement=s.get('definition_placement',[])
-    if placement:
-        cards=[]
-        for x in placement:
-            trace=table(['Source','Replacement'],[(x['source'],x['replacement'])])
-            if x['consumers']:trace+=table(['Other references'],[(r,) for r in x['consumers']])
-            trace+='<ul>'+''.join('<li>'+e(check)+'</li>' for check in x['checks'])+'</ul>'
-            cards.append(row(x['strategy'].title(),x['name']+' → '+x['location'],x['reason'],'review',fold('Dependencies and follow-up checks',trace)))
-        flow=card('Where will the rules live?', '<p>Sharing a definition does not apply the rule to other subscriptions. Shared changes require owner approval. Follow-up changes are separate from the move.</p>'+limited(cards))+flow
-    if uncompiled:flow+='<p class="journey-warning">'+str(len(uncompiled))+' policy changes still need a plan. See the policy details.</p>'
-    flow+=fold('Policy coverage and version details',policy_detail)+fold('Access, identities and approvals',body)
-    out+=stage(2,'In what order are changes planned?',('The plan proposes '+str(len(prep))+' preparation changes. Numbers follow the saved plan. Arrows show order. “Requires” identifies a dependency.' if prep else 'Review coverage before changing the parent.'),flow)
-    body='<div class="journey-route"><div><strong>'+e(source)+'</strong><small>Current parent</small></div><div class="arrow">→</div><div class="planned"><strong>'+e(target)+'</strong><small>Proposed parent</small></div></div><p>Change the parent of '+e(sub)+'. The subscription and its resources are not relocated to another region or recreated.</p>'
-    if move:body+=('<p class="quiet">'+'All preparation dependencies must succeed before the parent changes.</p>'+fold('Exact move operation',op_table(move)))
-    else:body+='<p class="journey-warning">No move operation compiled.</p>'
-    body+='<p class="journey-warning">'+('Ready for offline rehearsal only. Global approval and live preflight are still required.' if ready else 'Do not move: unresolved checks or decisions remain. The candidate plan is not executable.')+'</p>'
-    out+=stage(3,'Move the subscription','Only after the preparation and safety gate have passed.',body)
-    body='<ul class="checklist"><li>Confirm the new parent and that required policy and role assignments are present.</li><li>Verify actual permissions, policy compliance and workload health.</li><li>Align Terraform/GitOps with the new hierarchy before resuming automation.</li></ul>'
-    if post:body+=card('Candidate post-move operations',limited([row('After move',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in post]))
-    out+=stage(4,'Verify the result','Compare the actual Azure state with the expected plan. Live checks are not performed by this read-only release.',body)
+    sub=s['subscription_name']
+    ops=s['operations']
+    out=CSS+LAYOUT+'<h3>03 / Proposed operations for '+e(sub)+'</h3>'
+    changes=s.get('journey',[])
+    covered={key(x['replacement_id']) for x in changes if x['action']=='REUSE'}
+    unchanged=[]
+    pending=[]
+    mapped={key(k) for k in s.get('_report_context',({},{}))[1].get('source_replacements',{})}
+    for x in changes:
+        act=x['action']
+        kind=TYPES.get(x['kind'],x['kind'])
+        src=x['scope'].replace('Migrating subscription',sub,1)
+        if act=='INHERIT' and key(x['object_id']) in covered:continue
+        if act in ('KEEP','REUSE','INHERIT'):
+            dest=(x.get('replacement_scope') or 'Scope not recorded') if act=='REUSE' else src
+            if act=='INHERIT':dest='Applies to '+sub
+            unchanged.append((kind,x['name'],act.title(),src,dest))
+        elif act in ('ACCEPT_LOSS','NOT_APPLICABLE'):
+            out+=row(act.replace('_',' ').title(),kind+' · '+x['name']+' · '+src,x['reason'],'review')
+        elif act in ('RECREATE','REMAP','REPLACE') and not x.get('operation'):
+            if key(x['object_id']) not in mapped:
+                pending.append((kind,x['name'],act.title(),src,x.get('replacement_scope') or 'Unresolved'))
+    for x in s.get('definition_placement',[]):
+        if x['strategy']=='REUSE':
+            unchanged.append(('Initiative' if '/policysetdefinitions/' in key(x['source']) else 'Policy definition',x['name'],'Reuse',owner(x['source']).split('/')[-1],x['location']))
+    if unchanged:out+=fold('Already covered or inherited · '+str(len(unchanged))+' entries without a write',table(HEADERS,unchanged))
+    if pending:out+='<p class="journey-warning">No linked operation for these proposals</p>'+table(HEADERS,pending)
+    counts=Counter(o['phase'] for o in ops)
+    out+='<p>'+e(' → '.join(str(counts[k])+' '+v for k,v in [('prepare','before the move'),('move','parent change'),('post-move','after the move')] if counts[k]))+'</p>'
+    out+='<div class="sequence">'+steps(s)+'</div>'
+    if not any(o['kind']=='move-subscription' for o in ops):
+        out+='<p class="journey-warning">The plan contains no parent change for '+e(sub)+' to '+e(s['target'])+'.</p>'
+    return out
+
+
+def cleanup_view(s):
     cleanup=s.get('source_cleanup',{})
-    if cleanup:
-        body=''
-        for group in cleanup['groups']:
-            keep=group['status']=='KEEP'
-            why=' '.join(group['reasons']) if keep else 'No other visible children would remain after the previous step. Verify the group is empty before retiring its assignments and deleting the group.'
-            rows=[(x['kind'],x['name'],x['id'],x['replacement'] or 'Verify separately',x['action']) for x in group['items']]
-            detail=fold('Review '+str(len(rows))+' observed items',table(['Type','Original','Source ID','Replacement or coverage','Review'],rows)) if rows else ''
-            body+=row('Keep' if keep else 'Review after verification',group['name'],why,'keep' if keep else 'review',detail)
-        if cleanup['groups']:
-            body+=fold('Required checks before any removal','<ol>'+''.join('<li>'+e(x)+'</li>' for x in cleanup['gates'])+'</ol>')
-        out+=stage(5,'Source cleanup',cleanup['note'],body)
-    exceptions=[x for x in changes if x['action'] in ('ACCEPT_LOSS','NOT_APPLICABLE')]
-    if exceptions:out+=card('Exceptions to preservation',limited([row('Exception',x['name'],x['reason'],'review') for x in exceptions]))
-    out+='</div>'+fold('View all '+str(len(ops))+' exact candidate operations in execution order',op_table(ops))
+    groups=cleanup.get('groups',[])
+    if not groups:return ''
+    out='<h3>05 / Source cleanup after verification</h3>'
+    for g in groups:
+        keep=g['status']!='REVIEW_AFTER_MOVE'
+        why=' '.join(g['reasons']) or ('Recheck the child inventory for '+g['name']+'.' if keep else
+            'No remaining child observed for '+g['name']+'. Confirm it is empty and check all references before requesting removal.')
+        rows=[(x['kind'],x['name'],x['action'],g['name'],x['replacement'] or 'No replacement recorded') for x in g['items']]
+        detail=fold('Source inventory · '+str(len(rows)),table(HEADERS,rows)) if rows else ''
+        out+=row('Keep' if keep else 'Review removal', 'Management group · '+g['name'],why,'keep' if keep else 'review',detail)
+    if any(g['status']=='REVIEW_AFTER_MOVE' for g in groups):
+        out+=fold('Removal checks · no group deletion scheduled','<ol>'+''.join('<li>'+e(x)+'</li>' for x in cleanup['gates'])+'</ol>')
     return out
