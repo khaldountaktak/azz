@@ -34,6 +34,11 @@ def policy(did=DEF,scope=OLD,name='test'):
 def definition(did=DEF,typ='BuiltIn',values=None):
     return dict(id=did,properties=dict(policyType=typ,mode='All',policyRule={'if':{'field':'location','notIn':values or ['eastus']},'then':{'effect':'deny'}}))
 
+def remediation_definition(role):
+    d=definition()
+    d['properties']['policyRule']['then']={'effect':'deployIfNotExists','details':{'roleDefinitionIds':[role]}}
+    return d
+
 class CompilerTests(unittest.TestCase):
     def runplan(self,b,r):return compile_plan(b,r,now=NOW)
     def test_move_only(self):
@@ -71,7 +76,7 @@ class CompilerTests(unittest.TestCase):
         r=policy();r.update(identity={'type':'SystemAssigned','principalId':TENANT},location='eastus');roleid='/providers/Microsoft.Authorization/roleDefinitions/'+SID
         ra={'id':OLD+'/providers/Microsoft.Authorization/roleAssignments/example','scope':OLD,'roleDefinitionId':roleid,'principalId':TENANT,'principalType':'ServicePrincipal'}
         rd={'id':roleid,'roleName':'Specific role','assignableScopes':['/'],'permissions':[{'actions':['Microsoft.Resources/subscriptions/resourceGroups/read']}]}
-        b=fixture(lost=[r],definitions=[definition()],roles=[rd],role_lost=[ra],identities=[{'assignmentId':r['id'],'identity':r['identity'],'observedRoleAssignments':[ra]}]);reg=register(b)
+        b=fixture(lost=[r],definitions=[remediation_definition(ra['roleDefinitionId'])],roles=[rd],role_lost=[ra],identities=[{'assignmentId':r['id'],'identity':r['identity'],'observedRoleAssignments':[ra]}]);reg=register(b)
         for x in reg['decisions']:
             if x['task']=='Decide equivalent policy coverage':x.update(action='RECREATE',role_assignment_ids=[ra['id']])
             if x['task']=='Review lost RBAC':x['action']='RECREATE'

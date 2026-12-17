@@ -172,9 +172,19 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         if v:
             version_relocations[k]={'source':did,'replacement':rid,'version':v,'versions':[ver for ver,_,_ in bodies],'selector':selector,'operation':op_ids[0],'operations':op_ids,'limitations':'Complete verified stable catalog. Prepare versions in ascending order, verify exact version bodies, catalog and selector resolution live before assigning. GitOps must synchronize future versions; no automatic version updates.'}
         return defmap[k]
+    planned_passive={}
+    exemption_targets={norm(prop(e,'policyAssignmentId')) for e in future['exemptions']+list(lost['exemptions'].values())}
     def copy_policy(r,decision):
         did=prop(r,'policyDefinitionId'); ident=r.get('identity') or {}; it=str(ident.get('type','None')).lower()
         if it not in ('none','systemassigned','userassigned') or (it=='userassigned' and not automatic): raise ValueError('Unsupported identity type requires manual preparation and fresh inventory')
+        from .identity_access import identity_need,idle_identity_issue
+        need=identity_need(r,bundle['definitions'])
+        if it=='systemassigned' and need=='UNNEEDED':
+            issue=idle_identity_issue(bundle,r)
+            if issue:raise ValueError(issue)
+            it='none'
+        if need=='REQUIRED' and it=='none':
+            raise ValueError('Remediation requires an identity. Verify the source identity, region and permissions before granting access.')
         ua=ident.get('userAssignedIdentities') or {}
         if it=='userassigned':
             if len(ua)!=1 or not r.get('location') or any(not within(i,sub) or '/providers/microsoft.managedidentity/userassignedidentities/' not in norm(i) or not v or not v.get('principalId') for i,v in ua.items()):raise ValueError('User-assigned identity must be a single observed pilot-local identity; validate reuse externally otherwise')
@@ -190,6 +200,8 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
             props['notScopes']=projection['notScopes']
         elif any(not within(x,sub) and not norm(x).startswith('/subscriptions/') for x in prop(r,'notScopes',[]) or []): raise ValueError('Non-subscription exclusions require manual review')
         props['policyDefinitionId'],deps=clone_def(did,selector=props.get('definitionVersion'),effective=prop(r,'effectiveDefinitionVersion'))
+        if it=='systemassigned' and need=='UNKNOWN':
+            raise ValueError('Resolve the effective policy rules before creating a managed identity')
         if automatic and props.get('definitionVersion') and prop(r,'effectiveDefinitionVersion'):
             from .providers.versions import analysis_version_number
             try:
@@ -203,6 +215,15 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                     raise ValueError('Version-preserving relocation would change effective version from '+effective+' to '+projected+' for '+props['definitionVersion'])
         if not automatic and norm(props['policyDefinitionId'])!=norm(did) and props.get('definitionVersion'): raise ValueError('Version-pinned custom definition needs manual version-preserving relocation')
         rid=sub+AUTH+'policyAssignments/'+newname(r['id']); body={'properties':props}
+        if (automatic and need=='UNNEEDED' and it=='none' and norm(r['id']) not in exemption_targets
+                and not planning_profile.get('recreate_lost_policy_assignments')):
+            # Share only identical projected payloads. Separate exemption targets
+            # must remain addressable even when the rules otherwise match.
+            key=digest(body)
+            if key in planned_passive:
+                replacements[norm(r['id'])]=planned_passive[key]
+                return
+            planned_passive[key]=rid
         if it=='systemassigned':
             if not r.get('location'): raise ValueError('Missing managed identity location')
             body.update(identity={'type':'SystemAssigned'},location=r['location'])
@@ -366,7 +387,8 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                         from .providers.policy import PolicyProvider
                         exrefs={norm(prop(e,'policyAssignmentId')) for e in future['exemptions']+list(lost['exemptions'].values())}
                         candidates=PolicyProvider().candidates(r,future['policies'],bundle,lambda c:not within(prop(c,'scope'),sub) or norm(prop(c,'scope'))==norm(sub),exrefs)
-                        match=next((c for c in candidates if norm(c['candidate'])==norm(d.get('replacement_id'))),None)
+                        match=next((c for c in candidates if c['strategy']=='REUSE' and norm(c['candidate'])==norm(d.get('replacement_id'))),None)
+                        if match:source_links.update(match['grant_links'])
                     if not match: raise ValueError('REUSE must reference a screened candidate; unsupported equivalence requires fresh evidence')
                     replacements[obj]=d['replacement_id']
                 elif choice=='ACCEPT_LOSS': pass
@@ -381,6 +403,8 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
                     replacement=next((x for x in future['roles'] if norm(x['id'])==norm(d.get('replacement_id'))),None)
                     from .providers.rbac import compare_grant
                     relation=compare_grant(r,replacement,bundle['roles']) if replacement else 'UNKNOWN'
+                    if automatic and replacement and source_links.get(obj)==replacement['id']:
+                        relation='EXISTING_REMEDIATION_GRANT'
                     if not replacement or relation=='UNKNOWN' or (not automatic and relation!='IDENTICAL_CONFIGURATION') or (automatic and within(prop(replacement,'scope'),sub) and norm(prop(replacement,'scope'))!=norm(sub)): raise ValueError('RBAC reuse candidate does not match principal, permissions, condition and coverage')
                 elif choice=='ACCEPT_LOSS': pass
                 else: raise ValueError('Lost RBAC requires RECREATE, REUSE or ACCEPT_LOSS')

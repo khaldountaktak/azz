@@ -178,3 +178,76 @@ def comparison(bundle,assignment):
                 direct=sorted(label(k) for k in observed),
                 absent=sorted(label(k) for k in declared-observed),
                 groups=len(evidence['indirect']),missing=evidence['missing'])
+
+# These effects can be evaluated without a remediation principal. Unknown
+# extensions must not be interpreted as either a request for access or a waiver.
+PASSIVE={'deny','audit','auditifnotexists','denyaction','disabled','manual','append','addtonetworkgroup'}
+REMEDIATION={'modify','deployifnotexists'}
+
+def identity_need(assignment,definitions):
+    rules,unknown=expand([assignment],definitions)
+    effects={x['effect'] for x in rules}
+    if unknown or not effects or effects-PASSIVE-REMEDIATION:
+        return 'UNKNOWN'
+    return 'REQUIRED' if effects & REMEDIATION else 'UNNEEDED'
+
+def idle_identity_issue(bundle,row):
+    identity=row.get('identity') or {}
+    kind=str(identity.get('type','none')).lower()
+    if kind=='none':return None
+    if kind!='systemassigned':return 'Existing identity association needs verification'
+    principal=norm(identity.get('principalId'))
+    scan=bundle['analysis'].get('identity_discovery',{}).get(norm(row['id']))
+    if (principal=='/' or not scan or norm(scan.get('principal'))!=principal or scan.get('groups') is None
+            or scan.get('missing') or scan.get('indirect')):
+        return 'Verify the old identity and its group access before omitting it'
+    roles=bundle['analysis']['delta']['roles']
+    if (any(norm(prop(g,'principalId'))==principal for part in ('lost','retained','gained') for g in roles[part])
+            or any(i.get('observedRoleAssignments') for i in bundle['identities'] if norm(i['assignmentId'])==norm(row['id']))):
+        return 'No remediation effect requires a new identity. Review existing identity grants before removing this dependency'
+    return None
+
+
+def remediation_match(bundle,source,target):
+    """Return original -> existing grant IDs, or None if equivalence is unverified."""
+    left,right=[r.get('identity') or {} for r in (source,target)]
+    kinds=[str(i.get('type','none')).lower() for i in (left,right)]
+    if kinds==['userassigned']*2:
+        ids=[i.get('userAssignedIdentities') or {} for i in (left,right)]
+        if len(ids[0])==1 and ids[0]==ids[1] and (next(iter(ids[0].values())) or {}).get('principalId'):
+            return {}
+    if kinds!=['systemassigned']*2:return None
+    old,new=[norm(i.get('principalId')) for i in (left,right)]
+    if '/' in (old,new) or old==new:return None
+    scan=bundle['analysis'].get('identity_discovery',{}).get(norm(source['id']))
+    if not scan or norm(scan['principal'])!=old or scan['missing'] or scan['indirect'] or scan['groups'] is None:return None
+    roles=bundle['analysis']['delta']['roles']
+    sub='/subscriptions/'+bundle['analysis']['subscription']
+    def grants(pid,parts):
+        found={}
+        for part in parts:
+            for g in roles[part]:
+                if norm(prop(g,'principalId'))!=pid:continue
+                scope=norm(prop(g,'scope'))
+                if (scope=='/' or not prop(g,'roleDefinitionId') or prop(g,'condition') or prop(g,'delegatedManagedIdentityResourceId')
+                        or str(prop(g,'principalType')).lower()!='serviceprincipal'):return None
+                if scope.startswith(MG.lower()):scope=norm(sub)
+                key=(scope,norm(prop(g,'roleDefinitionId')).split('/')[-1])
+                found.setdefault(key,[]).append(g['id'])
+        return found
+    before=grants(old,('lost','retained'))
+    after=grants(new,('retained','gained'))
+    if not before or not after or before.keys()!=after.keys():return None
+    observed={norm(g) for grants_at_scope in before.values() for g in grants_at_scope}
+    for item in bundle['identities']:
+        if norm(item['assignmentId'])==norm(source['id']):
+            if any(norm(g['id']) not in observed for g in item.get('observedRoleAssignments',[])):return None
+    review=assessment(bundle,source)
+    rules,unknown=expand([source],bundle['definitions'])
+    for rule in rules:
+        if rule['effect'] not in REMEDIATION:continue
+        details=rule.get('details')
+        ids=details.get('roleDefinitionIds') if isinstance(details,dict) else None
+        if not isinstance(ids,list) or not ids or not all(isinstance(i,str) and i for i in ids):return None
+    if unknown or not review['declared'] or not all((norm(sub),rid.split('/')[-1]) in after for rid in review['declared']):return None
+    return {norm(g):sorted(after[k])[0] for k,ids in before.items() for g in ids}

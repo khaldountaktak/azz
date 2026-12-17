@@ -63,7 +63,7 @@ def dependency_steps(prep):
         if not set(deps)<=seen:
             return '<p class="journey-warning">The preparation order could not be verified. Review the exact dependencies below.</p>'
         for d in deps:users[d].append(o['id'])
-        key=(o['kind'],bool(deps),bool(o.get('principal_binding')),o.get('identity_choice'))
+        key=(o['kind'],bool(deps),bool(o.get('principal_binding')),o.get('identity_choice'),str(o.get('identity_type') or 'none').lower())
         if not batches or batches[-1][0]!=key or any(d in batches[-1][1] for d in deps):
             batches.append((key,{}))
         batches[-1][1][o['id']]=o
@@ -82,7 +82,7 @@ def dependency_steps(prep):
     positions={o['id']:i for i,o in enumerate(prep,1)}
     byid={o['id']:o for o in prep}
     parts=[]
-    for (kind,dependent,bound,choice),rows in batches:
+    for (kind,dependent,bound,choice,identity_type),rows in batches:
         batch=list(rows.values())
         start=positions[batch[0]['id']]
         number='Operation '+str(start) if len(batch)==1 else 'Operations '+str(start)+'–'+str(start+len(batch)-1)
@@ -96,8 +96,12 @@ def dependency_steps(prep):
             else:
                 title='Assign newly prepared rules'
                 why='These assignments use definitions or initiatives prepared earlier in this plan.'
-            if any(str(o.get('identity_type')).lower()=='systemassigned' for o in batch):
-                why+=' Azure creates the system-assigned identity with its assignment.'
+            if identity_type=='systemassigned':
+                why+=' Remediation requires access. Azure creates one system-assigned identity per replacement assignment.'
+            elif identity_type=='userassigned':
+                why+=' Reuse the existing user-assigned identity.'
+            else:
+                why+=' No new managed identity is planned.'
         if kind=='create-role-assignment':
             if bound:
                 title='Grant access to new policy identities'

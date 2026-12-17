@@ -17,7 +17,7 @@ DEFAULT = {
     'allow_custom_role_cloning': True,
     'allow_custom_role_scope_extension': True,
     'allow_retained_role_replacement_decisions': True,
-    'recreate_lost_policy_assignments': True,
+    'recreate_lost_policy_assignments': False,
     'allow_cross_id_policy_reuse': True,
     'allow_equivalent_role_reuse': True,
     'allow_equivalent_definition_remap': True,

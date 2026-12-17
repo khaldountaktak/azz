@@ -85,12 +85,23 @@ def compare_projected(a,b,bundle,definitions=None):
 class PolicyProvider:
     kind='policies'
     def candidates(self,source,future,bundle,covers,exrefs):
-        if source.get('identity') or norm(source['id']) in exrefs:return []
-        rr,unknown=expand([source],bundle['definitions']);effects={r['effect'] for r in rr}
-        if unknown or not effects or not effects<={'deny','audit','auditifnotexists','disabled','denyaction','manual'}:return []
+        from ..identity_access import identity_need, idle_identity_issue, remediation_match
+        if norm(source['id']) in exrefs:return []
+        need=identity_need(source,bundle['definitions'])
+        if need=='UNKNOWN':return []
+        kind=str((source.get('identity') or {}).get('type','none')).lower()
+        if need=='UNNEEDED' and kind!='userassigned' and idle_identity_issue(bundle,source):return []
         result=[]
         for c in future:
-            if not covers(c) or c.get('identity') or norm(c['id']) in exrefs:continue
+            if not covers(c) or norm(c['id']) in exrefs:continue
+            if (prop(source,'nonComplianceMessages') or [])!=(prop(c,'nonComplianceMessages') or []):continue
             relation=compare_projected(source,c,bundle)
-            if relation!='UNKNOWN':result.append({'strategy':'REUSE','candidate':c['id'],'relation':relation,'priority':0 if relation=='IDENTICAL_CONFIGURATION' else 1})
+            if relation=='UNKNOWN' or identity_need(c,bundle['definitions'])!=need:continue
+            links={}
+            if need=='REQUIRED' or kind=='userassigned':
+                if relation!='IDENTICAL_CONFIGURATION':continue
+                links=remediation_match(bundle,source,c)
+            result.append(dict(strategy='REUSE' if links is not None else 'REVIEW',
+                               candidate=c['id'],relation=relation,grant_links=links or {},
+                               priority=2 if links is None else int(relation!='IDENTICAL_CONFIGURATION')))
         return sorted(result,key=lambda x:(x['priority'],norm(x['candidate'])))

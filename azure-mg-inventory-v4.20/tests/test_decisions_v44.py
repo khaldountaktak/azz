@@ -11,7 +11,7 @@ from src.profile import normalize_profile
 from src.conflicts import expand,scan
 from src.plan_report import plan_snapshot
 from src.focused import FocusedInventory
-from test_compiler import fixture, policy, definition, NOW
+from test_compiler import remediation_definition, fixture, policy, definition, NOW
 from test_autoplan import refresh
 from test_focused import Fake, SID, TENANT, SUB, OLD, NEW, ROOT, DEF, assignment
 
@@ -75,7 +75,7 @@ class Decisions(unittest.TestCase):
     def test_admin_role_is_hard_blocker(self):
         ra,rd=broad_grant(admin=True);p=propose(fixture(roles=[rd],role_lost=[ra]),NOW);self.assertEqual(p['status'],'BLOCKED');self.assertEqual(p['questions'],[])
     def test_privileged_identity_binding(self):
-        r=policy();r.update(identity={'type':'SystemAssigned','principalId':TENANT},location='eastus');ra,rd=broad_grant();ra['principalType']='ServicePrincipal';b=fixture(lost=[r],definitions=[definition()],roles=[rd],role_lost=[ra],identities=[{'assignmentId':r['id'],'identity':r['identity'],'observedRoleAssignments':[ra]}]);p=propose(b,NOW);self.assertEqual(p['status'],'DECISION_REQUIRED',p['blockers']);final=propose(b,NOW,choose(p,AUTHORIZE_GRANT));self.assertEqual(final['status'],'READY_FOR_DRY_RUN',final['blockers']);op=next(o for o in final['operations'] if o['kind']=='create-role-assignment');ref=op['body']['properties']['principalId'];self.assertEqual(ref['path'],'identity.principalId');self.assertIn(ref['$operation'],op['depends_on'])
+        r=policy();r.update(identity={'type':'SystemAssigned','principalId':TENANT},location='eastus');ra,rd=broad_grant();ra['principalType']='ServicePrincipal';b=fixture(lost=[r],definitions=[remediation_definition(ra['roleDefinitionId'])],roles=[rd],role_lost=[ra],identities=[{'assignmentId':r['id'],'identity':r['identity'],'observedRoleAssignments':[ra]}]);p=propose(b,NOW);self.assertEqual(p['status'],'DECISION_REQUIRED',p['blockers']);final=propose(b,NOW,choose(p,AUTHORIZE_GRANT));self.assertEqual(final['status'],'READY_FOR_DRY_RUN',final['blockers']);op=next(o for o in final['operations'] if o['kind']=='create-role-assignment');ref=op['body']['properties']['principalId'];self.assertEqual(ref['path'],'identity.principalId');self.assertIn(ref['$operation'],op['depends_on'])
     def test_condition_preserved(self):
         ra,rd=broad_grant();rd['permissions']=[{'actions':['Microsoft.Storage/storageAccounts/read'],'dataActions':['Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read']}];ra.update(condition="@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'test'",conditionVersion='2.0');p=propose(fixture(roles=[rd],role_lost=[ra]),NOW);self.assertEqual(p['status'],'READY_FOR_DRY_RUN',p['blockers']);op=next(o for o in p['operations'] if o['kind']=='create-role-assignment');self.assertEqual(op['body']['properties']['condition'],ra['condition']);self.assertEqual(op['body']['properties']['conditionVersion'],'2.0')
     def test_profile_validation_and_cloning(self):

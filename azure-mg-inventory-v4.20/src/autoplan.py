@@ -67,21 +67,29 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
     while cur in parents and cur not in source_anc:
         source_anc.add(cur);cur=parents[cur]
     from .engine.strategy import StrategyRegistry
-    registry=StrategyRegistry(); strategy_trace=[]
+    registry=StrategyRegistry(); strategy_trace=[]; covered_grants={}
+    from .identity_access import identity_need, idle_identity_issue
     for r in d['policies']['lost']:
         k=norm(r['id']); ef,unknown=effects(r); identity=r.get('identity') or {}; selected=[]
-        # Reuse only full-pilot, stateless exact configuration matches, without exemption mappings.
+        need=identity_need(r,bundle['definitions'])
         evaluation=registry.evaluate('policies',r,future['policies'],bundle,covers,exrefs,profile=profile); strategy_trace.append(evaluation)
         match=evaluation['selected'] if evaluation['selected']['strategy']=='REUSE' else None
         if k in omitted:
             action='ACCEPT_LOSS';replacement='';why='Explicit conflict resolution: omit this source restriction; incoming governance remains. '+omitted[k]['rationale']
-        elif not screen_rows([r],sub,source_anc) and not identity and k not in exrefs:
+        elif not screen_rows([r],sub,source_anc) and k not in exrefs and not idle_identity_issue(bundle,r):
             action='ACCEPT_LOSS';replacement='';why='Pilot explicitly excluded by notScopes; no effective policy coverage to recreate.'
-        elif match and not identity and k not in exrefs and not unknown and ef and ef <= {'deny','audit','auditifnotexists','disabled','denyaction','manual'}:
-            action='REUSE'; replacement=match['candidate']; why='Reuse '+match['relation']+'; candidate covers the pilot, with no identity or observed exemption mismatch. Static comparison only; verify versions and applicability.'
+        elif evaluation['selected']['strategy']=='REVIEW':
+            action='BLOCK'; replacement=''; why='A matching policy exists. Verify its identity and effective grants before creating a duplicate.'
+            problem(why+' '+r['id'])
+        elif match:
+            covered_grants.update(match['grant_links'])
+            action='REUSE'; replacement=match['candidate']; why='Reuse matching coverage on the destination path. '+('Use its existing remediation identity and verify effective access.' if need=='REQUIRED' else 'No new assignment or identity is needed.')
         else:
-            action='RECREATE'; replacement=''; why='Preserve the outgoing assignment at subscription scope, independent of destination inheritance.'
-            if str(identity.get('type','')).lower()=='systemassigned':
+            action='RECREATE'; replacement=''; why='Preserve the outgoing assignment at subscription scope.'
+            if need=='UNNEEDED' and str(identity.get('type','none')).lower()!='userassigned':
+                why+=' No remediation effect requires a new identity.'
+            if need=='REQUIRED' and str(identity.get('type','')).lower()=='systemassigned':
+                why+=' A new assignment needs its own identity for remediation.'
                 current_ids={norm(x['id']) for x in before['roles']}
                 selected=sorted({x['id'] for x in ident.get(k,{}).get('observedRoleAssignments',[]) if norm(x['id']) in current_ids})
                 if selected:
@@ -102,7 +110,10 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
     for r in d['roles']['lost']:
         k=norm(r['id']); evaluation=registry.evaluate('roles',r,future['roles'],bundle,covers,profile=profile); strategy_trace.append(evaluation)
         match=evaluation['selected'] if evaluation['selected']['strategy']=='REUSE' else None
-        if str(prop(r,'principalId')).lower() in retired:
+        if k in covered_grants:
+            action='REUSE'; replacement=covered_grants[k]; why='The matching policy identity already has this role at the required scope.'
+            evaluation['selected']=dict(strategy=action,candidate=replacement,relation='EXISTING_REMEDIATION_GRANT')
+        elif str(prop(r,'principalId')).lower() in retired:
             action='RECREATE'; replacement=''; why='Bind equivalent observed grant to the new policy principal, not the retired identity.'
         elif match:
             action='REUSE'; replacement=match['candidate']; why='Reuse '+match['relation']+' at a scope covering the pilot.'

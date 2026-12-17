@@ -20,7 +20,7 @@ class ScopeInventory(unittest.TestCase):
     def test_exact_inventory_counts_vs_plan(self):
         h=build_hierarchy(self.b);v=build_inventory(self.b,self.r,h,read(self.p/'scope-data/compliance.json'))
         self.assertEqual(v['totals']['source']['policies'],27);self.assertEqual(v['totals']['target']['policies'],24)
-        self.assertEqual(v['candidate_after']['policies'],31);self.assertEqual(v['totals']['source']['roles'],5);self.assertEqual(v['totals']['target']['roles'],3);self.assertEqual(v['candidate_after']['roles'],6)
+        self.assertEqual(v['candidate_after']['policies'],28);self.assertEqual(v['totals']['source']['roles'],5);self.assertEqual(v['totals']['target']['roles'],3);self.assertEqual(v['candidate_after']['roles'],6)
         self.assertEqual(v['totals']['source']['identities'],1);self.assertEqual(v['totals']['target']['identities'],0)
         self.assertEqual(v['workload']['resources'],6);self.assertEqual(v['workload']['observed_resource_groups'],1)
         for side in ('source','target'):
