@@ -166,7 +166,8 @@ def _propose_base(bundle, now=None, omitted=None, profile=None, privileged_grant
         if op['kind'] in ('create-policyDefinitions','create-policySetDefinitions','create-policy-definition-version','create-initiative-version') and not profile['allow_custom_policy_cloning']: problem('Custom policy cloning forbidden by profile: '+op['resource_id'])
         if op['kind']=='extend-role-assignable-scopes' and not profile['allow_custom_role_scope_extension']: problem('Role scope extension forbidden by profile: '+op['resource_id'])
         if op['kind']=='create-role-definition' and not profile['allow_custom_role_cloning']: problem('Custom role cloning forbidden by profile: '+op['resource_id'])
-    graph_problems,ordered=validate_graph(result['operations'],a['subscription'],a['source'],a['target'])
+    from .placement import analyze
+    graph_problems,ordered=validate_graph(result['operations'],a['subscription'],a['source'],a['target'],analyze(bundle))
     result['operations']=ordered
     result['blockers']=list(dict.fromkeys(result['blockers']+exceptions+graph_problems))
     result['status']='BLOCKED' if result['blockers'] else 'READY_FOR_DRY_RUN'
@@ -273,7 +274,24 @@ def propose(bundle, now=None, decisions=None, profile=None, progress=None):
     result['blocker_details']=issue_details(bundle,result)
     result['deferred_question_count']=len(questions) if result['status']=='BLOCKED' else 0
     from .cleanup import plan as cleanup_plan
+    from .placement import describe
+    a=bundle['analysis']
+    result['definition_placement']=describe(bundle,result)
     result['source_cleanup']=cleanup_plan(bundle,result)
+    retiring={g['scope'] for g in result['source_cleanup']['groups'] if g['status']=='REVIEW_AFTER_MOVE'}
+    for item in result['definition_placement']:
+        if item['strategy']=='RELOCATE' and norm(item['source']).split('/providers/microsoft.authorization/')[0] in retiring and norm(MG+a['target'])!=norm(MG+bundle['metadata']['tenant_id']):
+            item['target_candidate']=MG+a['target']
+            item['checks'].append('After verification, if the destination needs a shared catalog, reuse or publish the definition at '+a['target']+'. Migrate members before initiatives, switch only the subscription assignment, verify exemptions and identity access, then retire the temporary copy. Otherwise keep the subscription definition.')
+    for group in result['source_cleanup']['groups']:
+        for row in group['items']:
+            decision=next((x for x in result['definition_placement'] if norm(x['source'])==norm(row['id'])),None)
+            if not decision:continue
+            if decision['strategy']=='SHARE':
+                row['action']='Keep until all remaining consumers are switched to the common definition and verified.'
+            elif decision['strategy']=='RELOCATE' and group['status']=='KEEP':
+                row['action']='Review this definition separately after the move. Keep the group and any definitions still referenced.'
+    result['gitops_handoff']['definition_placement']=result['definition_placement']
     result['operation_fingerprint']=digest({k:v for k,v in result.items() if k!='operation_fingerprint'})
     return result
 

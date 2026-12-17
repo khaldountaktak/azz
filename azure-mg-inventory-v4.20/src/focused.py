@@ -250,6 +250,9 @@ class FocusedInventory(Inventory):
                 from .cleanup import collect
                 self.milestone('Check outgoing management groups for later cleanup')
                 self.analysis['cleanup_inventory']=collect(self.client,self.topology,source,target,tenant)
+            if self.analysis.get('cleanup_inventory') and any(norm(r['id']).split('/providers/microsoft.authorization/')[0] in self.analysis['cleanup_inventory'] for r in self.definitions.values()):
+                from .placement import consumers
+                self.analysis['definition_consumers']=consumers(self.client,self.analysis['cleanup_inventory'],sid)
             self.save('migration-impact.json',self.analysis)
         except Exception as e:
             record=diagnostic('focused-inventory',e,(source,sid,target))

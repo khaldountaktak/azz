@@ -189,6 +189,15 @@ def render_journey(s):
     otherprep=[o for o in prep if o.get('kind') not in POLICY_DEPS|ROLE_KINDS|{'create-policy-assignment','create-exemption'}]
     if otherprep:body+=card('Additional preparation',limited([row('Prepare',o['object'],o['action']+' at '+o['scope']+'.','create',fold('Exact operation',op_table([o]))) for o in otherprep]))
     flow=dependency_steps(prep)
+    placement=s.get('definition_placement',[])
+    if placement:
+        cards=[]
+        for x in placement:
+            trace=table(['Source','Replacement'],[(x['source'],x['replacement'])])
+            if x['consumers']:trace+=table(['Other references'],[(r,) for r in x['consumers']])
+            trace+='<ul>'+''.join('<li>'+e(check)+'</li>' for check in x['checks'])+'</ul>'
+            cards.append(row(x['strategy'].title(),x['name']+' → '+x['location'],x['reason'],'review',fold('Dependencies and follow-up checks',trace)))
+        flow=card('Where will the rules live?', '<p>Sharing a definition does not apply the rule to other subscriptions. Shared changes require owner approval. Follow-up changes are separate from the move.</p>'+limited(cards))+flow
     if uncompiled:flow+='<p class="journey-warning">'+str(len(uncompiled))+' policy changes still need a plan. See the policy details.</p>'
     flow+=fold('Policy coverage and version details',policy_detail)+fold('Access, identities and approvals',body)
     out+=stage(2,'In what order are changes planned?',('The plan proposes '+str(len(prep))+' preparation changes. Numbers follow the saved plan. Arrows show order. “Requires” identifies a dependency.' if prep else 'Review coverage before changing the parent.'),flow)

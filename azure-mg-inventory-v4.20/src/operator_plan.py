@@ -34,7 +34,7 @@ def operator_summary(bundle,result,compliance=None):
     def scope_name(rid):
         n=norm(rid)
         if n==norm(sub):return 'Migrating subscription'
-        if n in nodes:return nodes[n]
+        if nodes.get(n):return nodes[n]
         if n.startswith(norm(sub)+'/'):return 'Migrating subscription / '+rid[len(sub)+1:]
         if n.startswith('/providers/microsoft.management/managementgroups/'):return rid.rsplit('/',1)[-1]
         return rid or 'Not applicable'
@@ -83,7 +83,7 @@ def operator_summary(bundle,result,compliance=None):
         journey.append(dict(action=c['action'],kind=c['kind'],name=item.get('name') or c['name'],object_id=c['object'],scope=layer.get('name') or scope_name(c.get('scope')),replacement_name=other.get('name'),replacement_scope=other_layer.get('name') or (scope_name(c.get('assignment_scope_after')) if c.get('assignment_scope_after') else None),replacement_id=rep,operation=ac.get('operation') or op.get('id'),reason=c['reason'],principal_type=item.get('subtitle') if c['kind']=='roles' else None))
 
     # Explicit distinction: a successful rehearsal is not permission to migrate.
-    return dict(source_cleanup=result.get("source_cleanup",{}),schema_version=1,status=result['status'],live_execution='DISABLED — no Azure writes',synthetic=bool(result.get('synthetic_demo')),tenant=bundle['metadata']['tenant_id'],snapshot_timestamp=bundle['metadata']['timestamp'],subscription=a['subscription'],subscription_name=nodes.get(norm(sub)) or a['subscription'],source=a['source'],target=a['target'],fingerprint=result['operation_fingerprint'],governance=changes,journey=journey,operations=ops,access_changes=access,hierarchy=hierarchy,inventory=inventory,root_issues=roots,policy_review=review,raw_blocker_count=len(result['blockers']),decisions=questions,recorded_decision_count=len(recorded),recorded_decisions=recorded,rehearsal=result.get('transition_rehearsal',{}).get('status'),checks=CHECKS,coverage=CAPABILITIES,versions=[dict(phase=phase,unresolved=x.get('coverage',{}).get('unknown_entries'),resolutions=x.get('coverage',{}).get('selected_version_resolution_counts',{})) for phase,x in result.get('conflicts',{}).items()],version_relocations=len(result.get('version_relocations',{})))
+    return dict(definition_placement=result.get('definition_placement',[]),source_cleanup=result.get("source_cleanup",{}),schema_version=1,status=result['status'],live_execution='DISABLED — no Azure writes',synthetic=bool(result.get('synthetic_demo')),tenant=bundle['metadata']['tenant_id'],snapshot_timestamp=bundle['metadata']['timestamp'],subscription=a['subscription'],subscription_name=nodes.get(norm(sub)) or a['subscription'],source=a['source'],target=a['target'],fingerprint=result['operation_fingerprint'],governance=changes,journey=journey,operations=ops,access_changes=access,hierarchy=hierarchy,inventory=inventory,root_issues=roots,policy_review=review,raw_blocker_count=len(result['blockers']),decisions=questions,recorded_decision_count=len(recorded),recorded_decisions=recorded,rehearsal=result.get('transition_rehearsal',{}).get('status'),checks=CHECKS,coverage=CAPABILITIES,versions=[dict(phase=phase,unresolved=x.get('coverage',{}).get('unknown_entries'),resolutions=x.get('coverage',{}).get('selected_version_resolution_counts',{})) for phase,x in result.get('conflicts',{}).items()],version_relocations=len(result.get('version_relocations',{})))
 
 def render_operator(s):
     from .operator_view import render
@@ -109,6 +109,9 @@ def markdown(s):
     lines+=['Open each level in the HTML report to inspect assignments and their dependencies. Catalog templates and workload context are in Evidence.','', '### Candidate plan impact','']
     lines+=tab(['Object','Before','Retained','Lost','Incoming','Reuse','Recreate / remap','Candidate after'],[(x['kind'],x['before'],x['retained'],x['lost'],x['incoming'],x['reuse'],x['recreate'],x['expected']) for x in s['governance']])
     lines+=['Counts are candidate assignment IDs; they are not an effective-access or compliance guarantee. A blocked plan can be incomplete.','']
+    if s.get('definition_placement'):
+        lines+=['### Definition placement','', 'Only definitions can be shared. Replacement assignments stay on the migrating subscription. Follow-up changes require separate review.','']
+        lines+=tab(['Rule','Strategy','Preparation scope','Reason','Checks'],[(x['name'],x['strategy'],x['location'],x['reason'],' '.join(x['checks'])) for x in s['definition_placement']])
     if s['access_changes']:
         lines+=['### Proposed privileged access changes','', 'These are candidate actions, not per-role approval requests. Global plan approval and live checks remain mandatory.','']+tab(['Action','Role','Principal / identity','Current assignment scope','Future assignment scope','Operation'],[(x['action'],x['role'],('New policy identity (from '+x['binding']+')' if x['binding'] else x['principal']),x['source_scope'],x['assignment_scope_after'],x['operation']) for x in s['access_changes']])
     lines+=['## 3. Issues and decisions','']

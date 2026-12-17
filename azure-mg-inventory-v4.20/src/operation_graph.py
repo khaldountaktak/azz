@@ -14,7 +14,8 @@ SUPPORTED={
 }
 
 
-def validate_graph(operations, subscription, source, target):
+def validate_graph(operations, subscription, source, target, placement=None):
+    from .placement import valid_shared
     sub='/subscriptions/'+subscription
     problems=[]; byid={}; resources=set()
     def issue(s): problems.append('Operation graph: '+s)
@@ -35,7 +36,7 @@ def validate_graph(operations, subscription, source, target):
         elif kind=='retire-role-assignment':
             rb=o.get('rollback') or {}
             if o.get('phase')!='prepare' or not within(r,sub) or '/providers/microsoft.authorization/roleassignments/' not in r or o.get('body') is not None or rb.get('method')!='PUT' or rb.get('only_if_deleted_by_run') is not True or rb.get('requires_source_parent') is not True or norm(rb.get('resource_id'))!=r or not isinstance((rb.get('body') or {}).get('properties'),dict): issue('unsafe local retirement '+k)
-        elif kind not in SUPPORTED or not within(r,sub) or '/providers/microsoft.authorization/'+SUPPORTED.get(kind,'!')+'/' not in r or o.get('phase')=='move':
+        elif kind not in SUPPORTED or (not within(r,sub) and not valid_shared(o,placement)) or '/providers/microsoft.authorization/'+SUPPORTED.get(kind,'!')+'/' not in r or o.get('phase')=='move':
             issue('unsupported operation or outside pilot scope '+k)
         elif not isinstance(o.get('body'),dict) or not isinstance(o['body'].get('properties'),dict): issue('missing request body '+k)
         if kind not in ('move-subscription','retire-role-assignment','extend-role-assignable-scopes'):

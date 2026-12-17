@@ -120,6 +120,8 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
     created=[]; defmap={}; replacements={}; identity_principals={str(p).lower() for i in bundle['identities'] for p in [i['identity'].get('principalId')]+[v.get('principalId') for v in (i['identity'].get('userAssignedIdentities') or {}).values() if v] if p}; handled=set(); role_handled=set()
     if automatic:
         identity_principals={str(i['identity'].get('principalId')).lower() for i in bundle['identities'] if norm(i['assignmentId']) in lost['policies'] and str(i['identity'].get('type','')).lower()=='systemassigned' and i['identity'].get('principalId')}
+    from .placement import analyze,shared_scope,valid_shared
+    placement=analyze(bundle) if automatic else None
     definition_remaps={}; version_relocations={}
     from .providers.versions import verified_relocation_catalog,with_planned_version
     def clone_def(did,stack=(),selector=None,effective=None):
@@ -133,8 +135,16 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         d=defs[k]; v=None; catalog=[]
         if automatic:
             from .providers.policy import equivalent_definition,versioned
-            candidate=equivalent_definition(d,list(defs.values()),lambda i:available(i,old) and available(i,new))
+            def reusable(i):
+                if not (available(i,old) and available(i,new)):return False
+                # A shared initiative cannot reference a subscription-local rule.
+                return not shared_scope(placement,k) or norm(i).split('/providers/microsoft.authorization/')[0]!=norm(sub)
+            candidate=equivalent_definition(d,list(defs.values()),reusable)
             if candidate and not selector and planning_profile.get('allow_equivalent_definition_remap',True):
+                for prepared,deps in defmap.values():
+                    if norm(prepared)==norm(candidate['id']):
+                        defmap[k]=(prepared,deps)
+                        return prepared,deps
                 definition_remaps[k]=candidate['id'];return candidate['id'],[]
             if versioned(d) or selector:
                 catalog=verified_relocation_catalog(d,selector,effective);v=catalog[-1][0]
@@ -161,11 +171,22 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         # First resolve the complete historical member closure. No assignment
         # may refer to this logical definition before all versions are prepared.
         bodies=[(ver,*body_for(row,bool(ver))) for ver,row in (catalog or [(None,d)])]
-        rid=sub+AUTH+typ+'/'+newname(did);op_ids=[];logical=None
+        shared=shared_scope(placement,k) if automatic else None
+        if shared:
+            for _,props,_ in bodies:
+                for member in props.get('policyDefinitions',[]):
+                    base=norm(member['policyDefinitionId']).split('/providers/microsoft.authorization/')[0]
+                    if base and (base==norm(sub) or base not in old & new):
+                        shared=None
+        rid=(shared or sub)+AUTH+typ+'/'+newname(did);op_ids=[];logical=None
         for i,(ver,props,deps) in enumerate(bodies):
             resource_id=rid if i==0 else rid+'/versions/'+ver
             kind='create-'+typ if i==0 else ('create-initiative-version' if typ=='policySetDefinitions' else 'create-policy-definition-version')
             oid=add(kind,resource_id,{'properties':props},deps+op_ids,api='2025-11-01' if ver else '2023-04-01',rollback={'method':'DELETE','resource_id':resource_id,'only_if_created_by_run':True});op_ids.append(oid)
+            if shared:
+                ops[-1].update(shared_from=did,owner_approval_required=True)
+                ops[-1]['precondition']+=' Require shared scope owner approval, definition write permission and a fresh consumer scan. Never assign at the common parent.'
+                ops[-1]['rollback']['requires_no_consumers']=True
             row={'id':resource_id,'properties':props};logical=row if i==0 else with_planned_version(logical,row)
             if ver:ops[-1]['precondition']+=' Verify version API availability; after creation verify exact version body and selector resolution before assigning.'
         defs[norm(rid)]=logical; defmap[k]=(rid,op_ids)
@@ -502,7 +523,7 @@ def compile_plan(bundle, decisions, max_age_hours=24, now=None, automatic=False,
         k=norm(op['resource_id'])
         if k in seen or (op['kind'] not in ('move-subscription','retire-role-assignment','extend-role-assignable-scopes') and k in visible_ids): block('Generated operation ID collision: '+op['resource_id'])
         seen.add(k)
-        if op['kind'] not in ('move-subscription','extend-role-assignable-scopes') and not within(op['resource_id'],sub): block('Operation outside pilot scope: '+op['resource_id'])
+        if op['kind'] not in ('move-subscription','extend-role-assignable-scopes') and not within(op['resource_id'],sub) and not valid_shared(op,placement): block('Operation outside pilot scope: '+op['resource_id'])
     # Keep candidate operations visible even if blocked; never dispatch them.
     result=dict(schema_version=1,mode='automatic-preservation-dry-run' if automatic else 'offline-dry-run-only',status='BLOCKED' if blockers else ('READY_FOR_DRY_RUN' if automatic else 'PENDING_OPERATION_APPROVAL'),tenant=tenant,subscription=sid,source=source,target=target,plan_fingerprint=expected['plan_fingerprint'],review_fingerprint=digest(decisions),blockers=list(dict.fromkeys(blockers)),operations=ops,manual_reviews=manual,preflight_evidence=list(gr.values()),conflicts=final_screen,expected={'parent':target,'policy_assignment_ids':sorted([r['id'] for r in future['policies']+created]),'role_assignment_ids':sorted([r['id'] for r in future['roles']]+[o['resource_id'] for o in ops if o['kind']=='create-role-assignment']),'exemption_ids':sorted([r['id'] for r in future['exemptions']]+[o['resource_id'] for o in ops if o['kind']=='create-exemption'])},permission_requirements={'subscription':['Microsoft.Management/managementGroups/write','Microsoft.Management/managementGroups/subscriptions/write','Microsoft.Authorization/roleAssignments/write','Microsoft.Authorization/roleAssignments/delete','Microsoft.Management/register/action'],'source_and_target':['Microsoft.Management/managementGroups/write'],'additional':sorted(set('Microsoft.Authorization/'+o['resource_id'].split(AUTH)[-1].split('/')[0]+('/versions' if o['kind'] in ('create-policy-definition-version','create-initiative-version') else '')+('/delete' if o['method']=='DELETE' else '/write') for o in ops if AUTH in o['resource_id'])),'status':'UNVERIFIED; execution identity and effective permissions must be checked separately'},validation=['Verify actual parent and compare BEFORE, expected and AFTER.','Check compliance after reevaluation and application health.','Reconcile Terraform/GitOps.'],rollback_notes=['Never delete shared objects; remove only artifacts journaled as created by this run.','Reverse dependency order and obtain fresh authorization; policy remediation side effects may not be reversible.'])
     if automatic:
@@ -531,7 +552,7 @@ def accept_approval(result, approval):
 
 def governance_signature(b):
     a=b['analysis']; d=a['delta']
-    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'),'identity_discovery':a.get('identity_discovery',{}),'cleanup_inventory':a.get('cleanup_inventory',{}), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
+    return digest({'tenant':b['metadata']['tenant_id'],'source':a['source'],'target':a['target'],'subscription':a['subscription'],'observed_only':a.get('observed_only'),'identity_discovery':a.get('identity_discovery',{}),'definition_consumers':a.get('definition_consumers',{}),'cleanup_inventory':a.get('cleanup_inventory',{}), 'delta':{k:{**v,**{part:sorted(v[part],key=lambda r:norm(r['id'])) for part in ('retained','lost','gained')}} for k,v in d.items()},'definitions':sorted(b['definitions'],key=lambda x:norm(x['id'])),'roles':sorted(b['roles'],key=lambda x:norm(x['id'])),'identities':sorted(b['identities'],key=lambda x:norm(x['assignmentId'])),'topology':sorted(b['topology'] or [],key=lambda x:norm(x['id'])),'resources':None if b.get('resources') is None else sorted(b['resources'],key=lambda x:norm(x['id']))})
 
 def check_fresh(result, original, fresh, now=None):
     result=copy.deepcopy(result); now=now or datetime.now(timezone.utc)
