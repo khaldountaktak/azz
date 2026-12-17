@@ -96,10 +96,36 @@ def steps(s):
         link(role['id'],sub+'/providers/Microsoft.Authorization/roleDefinitions/'+str(guid))
     placement={key(x['replacement']):x for x in s.get('definition_placement',[])}
     for x in placement.values():link(x['source'],x['replacement'])
+    definitions={key(x['id']):x for x in bundle.get('definitions',[]) or []}
+    role_defs={key(x['id']).rsplit('/',1)[-1]:x for x in bundle.get('roles',[]) or []}
+    observed={}
+    for parts in bundle.get('analysis',{}).get('delta',{}).values():
+        for part in ('retained','lost','gained'):
+            for r in parts.get(part,[]):
+                if r.get('id'):observed[key(r['id'])]=r
+    for scan in bundle.get('analysis',{}).get('cleanup_inventory',{}).values():
+        for r in scan.get('rows',[]):
+            if r.get('id'):observed.setdefault(key(r['id']),r)
+    policy_principals={}
+    for i in bundle.get('identities',[]) or []:
+        aid=i.get('assignmentId')
+        pid=(i.get('identity') or {}).get('principalId')
+        if aid and pid:
+            policy_principals[key(pid)]=aid
+        for r in i.get('observedRoleAssignments',[]) or []:
+            if r.get('id'):observed.setdefault(key(r['id']),r)
     labels={key(x['id']):prop(x,'displayName') or prop(x,'roleName') or x['id'].split('/')[-1]
             for x in (bundle.get('definitions') or [])+(bundle.get('roles') or [])}
+    labels.update({rid:prop(r,'displayName') or r.get('name') or rid.rsplit('/',1)[-1]
+                   for rid,r in observed.items() if '/policyassignments/' in rid})
     labels.update({key(j['object_id']):j['name'] for j in s.get('journey',[])})
     labels.update({key(o['resource_id']):o['object'] for o in ops})
+    def principal_label(pid,kind=None,friendly=None):
+        aid=policy_principals.get(key(pid))
+        if aid:
+            return 'Managed identity of '+labels.get(key(aid),aid.rsplit('/',1)[-1])
+        return (kind or 'Principal')+' · '+str(friendly or pid or 'ID unavailable')
+
     users=defaultdict(list)
     for o in ops:
         if o['kind']!='move-subscription':
@@ -124,6 +150,8 @@ def steps(s):
         dest=scope(rid)
         note=[]
         evidence=[]
+        field_labels=list(HEADERS)
+        field_labels[0]=oid+' · Resource type'
         if o['phase']!=phase:
             phase=o['phase']
             title={'prepare':'Before the move','move':'Change the parent group','post-move':'After the move'}.get(phase,phase)
@@ -148,21 +176,68 @@ def steps(s):
             dest='Removed from '+src
             note.append('Verify replacement access for '+str(original.get('principalId') or 'the original recipient')+' before removal.')
         elif k=='create-role-assignment':
+            field_labels[3:] = ['Original grant scope','New grant scope']
             binding=o.get('principal_binding')
-            recipient=('managed identity of '+index.get(binding,{}).get('object',binding)+' ('+binding+')' if binding else
-                       (o.get('principal_type') or 'Principal')+' · '+str(props.get('principalId') or o['detail']))
-            note.append('Recipient · '+recipient+'.')
+            grants=[x for x in old if '/roleassignments/' in key(x)]
+            originals=[(x,observed.get(key(x),{})) for x in grants]
+            # Use assignment scopes, never the scope of the identity or role definition.
+            src=', '.join(dict.fromkeys(scope(prop(r,'scope') or x) for x,r in originals))
+            new_access=o.get('identity_choice') in (GRANT,PROPOSE)
+            if not src:src='No observed grant' if new_access else 'Original grant not recorded'
+            old_recipients=[]
+            for x,r in originals:
+                pid=prop(r,'principalId')
+                if pid:
+                    old_recipients.append(principal_label(pid,prop(r,'principalType'),prop(r,'principalName')))
+                    evidence.append(('Original grant principal ID',pid))
+                evidence.append(('Original grant scope',prop(r,'scope') or owner(x)))
+            if old_recipients:
+                note.append('Previous recipient · '+', '.join(dict.fromkeys(old_recipients))+'.')
+            if binding:
+                verb='Grant to new identity' if new_access or not grants else 'Restore grant to new identity'
+                binding_op=index.get(binding,{})
+                recipient='New managed identity of '+binding_op.get('object',binding)+' ('+binding+')'
+                note.append('New recipient · '+recipient+'. Azure returns its principal ID when '+binding+' runs.')
+                evidence.append(('Recipient binding',binding+' → identity.principalId'))
+            else:
+                pid=props.get('principalId')
+                known=next((r for _,r in originals if key(prop(r,'principalId'))==key(pid)),{})
+                recipient=principal_label(pid,o.get('principal_type'),prop(known,'principalName'))
+                verb='Restore grant' if grants else 'Grant'
+                note.append('Recipient · '+recipient+'.')
+                if pid:evidence.append(('Recipient principal ID',str(pid)))
+            role_id=props.get('roleDefinitionId')
+            if role_id:
+                role=role_defs.get(key(role_id).rsplit('/',1)[-1],{})
+                role_type=str(prop(role,'roleType') or (role.get('properties') or {}).get('type') or prop(role,'type') or '').lower()
+                role_kind={'builtinrole':'built-in role','customrole':'custom role'}.get(role_type)
+                if role_kind:
+                    note.append('Uses '+role_kind+' '+name+'.')
+                evidence.append(('Role definition ID',role_id))
+                if prop(role,'assignableScopes') is not None:evidence.append(('Observed role assignable scopes',', '.join(prop(role,'assignableScopes') or [])))
+            if grants:note.append('This operation leaves the original grant(s) in place.')
             if o.get('condition_retained'):note.append('Keep the existing access condition.')
-            if o.get('identity_choice') in (GRANT,PROPOSE):
-                note.append('Additional remediation rights require security approval.')
-                if not old:src='New grant for remediation'
-            if old and binding:note.append('The role is carried over to the replacement identity.')
+            if new_access:note.append('Additional remediation rights require security approval.')
         elif k=='create-policy-assignment':
+            field_labels[3:] = ['Original assignment scope','New assignment scope']
             ref=props.get('policyDefinitionId','')
             if ref:
                 policy=labels.get(key(ref),ref.split('/')[-1])
-                if policy!=name:note.append('Applies '+policy+' to '+dest+'.')
-                if not o['depends_on']:note.append('Uses the existing definition at '+scope(ref)+'.')
+                definition=definitions.get(key(ref),{})
+                builtin=str(prop(definition,'policyType') or '').lower()=='builtin'
+                initiative='/policysetdefinitions/' in key(ref)
+                if builtin:
+                    label='initiative' if initiative else 'policy'
+                    verb=('Reassign' if old else 'Assign')+' built-in '+label
+                    note.append('Reuse Azure built-in '+label+' '+policy+'; the definition already exists and is not recreated.')
+                    if old:
+                        if phase=='prepare':
+                            note.append('Create a subscription assignment to preserve policy coverage when the original assignment no longer applies.')
+                        else:
+                            note.append('Create the replacement assignment to restore the previous policy coverage.')
+                else:
+                    if policy!=name:note.append('Applies '+policy+' to '+dest+'.')
+                    if not o['depends_on']:note.append('Uses the existing definition at '+scope(ref)+'.')
                 evidence.append(('Definition',ref))
             identity=body.get('identity') or {}
             if key(o.get('identity_type'))=='systemassigned':
@@ -184,8 +259,22 @@ def steps(s):
                 out+='<p><strong>'+e(src)+' → '+e(dest)+'</strong> · '+e(place['reason'])+'</p>'
                 explained.add(context)
             evidence.append(('Placement rationale',place['reason']))
+            if place['strategy']=='SHARE':
+                remaining=place.get('consumers') or []
+                note.append('Publish a copy at '+dest+'. This creates no assignment and keeps the original definition at '+src+'.')
+                if remaining:
+                    reference_scopes=list(dict.fromkeys(scope(c) for c in remaining))
+                    scope_list=', '.join(reference_scopes[:3])
+                    if len(reference_scopes)>3:scope_list+=' and '+str(len(reference_scopes)-3)+' more scopes'
+                    note.append(str(len(remaining))+(' remaining reference at ' if len(remaining)==1 else ' remaining references at ')+scope_list+'. Existing assignments stay unchanged in this subscription plan.')
+                    if k=='create-policySetDefinitions' or not any('/policysetdefinitions/' in key(c) for c in remaining):
+                        note.append('To retire the original later, review and switch dependent initiatives and assignments at their existing scopes; verify coverage first.')
+                else:
+                    note.append('Review remaining references before any source cleanup.')
             if place.get('target_candidate'):note.append('Optional after verification · publish at '+scope(place['target_candidate'])+'.')
-            evidence.extend(('Other consumer',c) for c in place.get('consumers',[]))
+            evidence.extend(('Remaining assignment' if '/policyassignments/' in key(c) else 'Remaining initiative',
+                             labels.get(key(c),c.rsplit('/',1)[-1])+' · '+scope(c)+' · '+c)
+                            for c in place.get('consumers',[]))
             evidence.extend(('Check',c) for c in place.get('checks',[]))
         if k=='create-policySetDefinitions':
             members=props.get('policyDefinitions') or []
@@ -197,7 +286,7 @@ def steps(s):
             if len(consumers)>2:evidence.extend(('Used by',v) for v in consumers)
         facts=[kind,name,verb,src,dest]
         out+='<article id="step-'+e(oid)+'" class="migration-operation '+e(phase)+'"><div class="migration-facts">'
-        out+=''.join('<div><b>'+e(label)+'</b>'+e(value)+'</div>' for label,value in zip([oid+' · Resource type']+HEADERS[1:],facts))+'</div>'
+        out+=''.join('<div><b>'+e(label)+'</b>'+e(value)+'</div>' for label,value in zip(field_labels,facts))+'</div>'
         if note:out+='<p>'+e(' '.join(note))+'</p>'
         deps=o['depends_on']
         if deps:
